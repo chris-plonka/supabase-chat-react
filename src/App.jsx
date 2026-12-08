@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { supabase } from "../supbaseClient"
 
 function App() {
@@ -10,6 +10,7 @@ function App() {
   const [sending, setSending] = useState(false)
 
   const chatContainerRef = useRef(null)
+  const inputRef = useRef(null)
   const mountedRef = useRef(true)
 
   // Logowanie: pobranie istniejącej sesji i nasłuchiwanie zmian autoryzacji.
@@ -51,6 +52,13 @@ function App() {
     }
   }, [])
 
+  // Automatyczne ustawienie fokusa w polu wiadomości po zalogowaniu.
+  useEffect(() => {
+    if (!authLoading && session && inputRef.current) {
+      inputRef.current.focus()
+    }
+  }, [authLoading, session])
+
   // Logowanie przez Google.
   const signIn = async () => {
     const { error } = await supabase.auth.signInWithOAuth({
@@ -82,7 +90,10 @@ function App() {
     let active = true
 
     const fetchMessages = async () => {
-      const { data, error } = await supabase.from("messages").select("*").order("created_at", { ascending: true })
+      const { data, error } = await supabase
+        .from("messages")
+        .select("*")
+        .order("created_at", { ascending: true })
 
       if (!active) return
 
@@ -168,20 +179,39 @@ function App() {
     setSending(true)
     setNewMessage("")
 
-    const { error } = await supabase.from("messages").insert({
-      message: textToSend,
-      full_name: fullName,
-      user_name: metadata.email || session.user.email || "",
-      avatar: metadata.avatar_url || "",
-    })
+    try {
+      const { data, error } = await supabase
+        .from("messages")
+        .insert([
+          {
+            message: textToSend,
+            full_name: fullName,
+            user_name: metadata.email || session.user.email || "",
+            avatar: metadata.avatar_url || "",
+          },
+        ])
+        .select()
+        .single()
 
-    if (error) {
-      console.error("Błąd wysyłania wiadomości:", error)
-      // Przywrócenie tekstu, jeśli zapis się nie powiedzie.
-      setNewMessage((currentValue) => currentValue || textToSend)
+      if (error) {
+        console.error("Błąd wysyłania wiadomości do Supabase:", error)
+        setNewMessage((currentValue) => currentValue || textToSend)
+        return
+      }
+
+      // Natychmiastowe dopisanie do stanu na wypadek opóźnienia zdarzenia Realtime.
+      if (data) {
+        setMessages((previousMessages) => {
+          if (previousMessages.some((message) => message.id === data.id)) {
+            return previousMessages
+          }
+          return [...previousMessages, data]
+        })
+      }
+    } finally {
+      setSending(false)
+      inputRef.current?.focus()
     }
-
-    setSending(false)
   }
 
   // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:51").
@@ -212,7 +242,11 @@ function App() {
       return false
     }
 
-    return date1.getFullYear() === date2.getFullYear() && date1.getMonth() === date2.getMonth() && date1.getDate() === date2.getDate()
+    return (
+      date1.getFullYear() === date2.getFullYear() &&
+      date1.getMonth() === date2.getMonth() &&
+      date1.getDate() === date2.getDate()
+    )
   }
 
   // Etykieta nad wiadomościami: „Dziś” albo data pierwszej wiadomości danego dnia.
@@ -243,7 +277,11 @@ function App() {
       const cleanToken = token.replace(/[.,!?;:)"'\]]+$/, "")
       const trailingPunctuation = token.slice(cleanToken.length)
 
-      const isUrl = /^https?:\/\/.+/i.test(cleanToken) || /^www\..+\..+/i.test(cleanToken) || /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) || /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
+      const isUrl =
+        /^https?:\/\/.+/i.test(cleanToken) ||
+        /^www\..+\..+/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
 
       if (!isUrl) {
         return <span key={index}>{token}</span>
@@ -253,7 +291,13 @@ function App() {
 
       return (
         <span key={index}>
-          <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: "#007aff", textDecoration: "underline" }} className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "#007aff", textDecoration: "underline" }}
+            className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all"
+          >
             {cleanToken}
           </a>
           {trailingPunctuation}
@@ -283,10 +327,17 @@ function App() {
     return (
       <div className="w-full flex h-screen justify-center items-center bg-[#f2f2f7] p-4 font-sans">
         <div className="bg-white p-8 rounded-none shadow-lg border border-gray-200 text-center max-w-sm w-full">
-          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">💬</div>
+          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">
+            💬
+          </div>
           <h1 className="text-xl font-bold text-gray-900 mb-2">iChat</h1>
-          <p className="text-sm text-gray-500 mb-6">Zaloguj się, aby dołączyć do rozmowy w czasie rzeczywistym</p>
-          <button onClick={signIn} className="w-full py-3 px-4 bg-gray-200 hover:bg-gray-300 text-gray-600 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer">
+          <p className="text-sm text-gray-500 mb-6">
+            Zaloguj się, aby dołączyć do rozmowy w czasie rzeczywistym
+          </p>
+          <button
+            onClick={signIn}
+            className="w-full py-3 px-4 bg-gray-200 hover:bg-gray-300 text-gray-600 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer"
+          >
             Sign in with Google
           </button>
         </div>
@@ -294,36 +345,43 @@ function App() {
     )
   }
 
-  return (
+   return (
     <div className="w-full flex h-screen justify-center items-center bg-[#f2f2f7] p-2 sm:p-6 font-sans">
-      {/* Prostokątne okno czatu */}
-      <div className="bg-white border border-gray-200/80 max-w-3xl w-full h-[85vh] rounded-none shadow-xl flex flex-col overflow-hidden">
+      {/* Prostokątne okno czatu o szerokości maksymalnej 1200px */}
+      <div className="bg-white border border-gray-200/80 max-w-[1200px] w-full h-[85vh] rounded-none shadow-xl flex flex-col overflow-hidden">
         {/* Nagłówek */}
-        <div className="flex justify-between items-center px-6 py-4 bg-gray-50/90 backdrop-blur-md border-b border-gray-200">
+        <header className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-white">
           <div>
-            <p className="text-sm font-semibold text-gray-900">{session.user.user_metadata?.full_name || session.user.user_metadata?.name || session.user.email}</p>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="w-2 h-2 rounded-full bg-green-500 inline-block"></span>
-              <p className="text-xs text-gray-500">
-                {usersOnline.length} {usersOnline.length === 1 ? "user" : "users"} online
-              </p>
-            </div>
+            <p className="font-semibold text-gray-900">
+              {session.user.user_metadata?.full_name ||
+                session.user.user_metadata?.name ||
+                session.user.email}
+            </p>
+            <p className="text-xs text-gray-500">
+              {usersOnline.length} {usersOnline.length === 1 ? "user" : "users"} online
+            </p>
           </div>
-
-          <button onClick={signOut} className="px-4 py-1.5 bg-gray-200/80 hover:bg-gray-300/80 text-gray-600 text-xs font-semibold rounded-none transition cursor-pointer">
+          <button
+            onClick={signOut}
+            className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-none transition cursor-pointer"
+          >
             Sign out
           </button>
-        </div>
+        </header>
 
         {/* Lista wiadomości */}
-        <div ref={chatContainerRef} className="flex-1 p-5 flex flex-col overflow-y-auto bg-white space-y-5">
+        <div
+          ref={chatContainerRef}
+          className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#f9f9fb]"
+        >
           {messages.map((msg, index) => {
             const previousMessage = index > 0 ? messages[index - 1] : null
             const messageTime = msg.created_at || msg.timestamp
-            const previousTime = previousMessage ? previousMessage.created_at || previousMessage.timestamp : null
-
-            const showDayDivider = !previousMessage || !isSameCalendarDay(previousTime, messageTime)
-
+            const previousTime = previousMessage
+              ? previousMessage.created_at || previousMessage.timestamp
+              : null
+            const showDayDivider =
+              !previousMessage || !isSameCalendarDay(previousTime, messageTime)
             const displayName = msg.full_name || msg.user_name || "Użytkownik"
             const avatar = msg.avatar || ""
             const initials = displayName
@@ -338,24 +396,39 @@ function App() {
               <div key={msg.id || index} className="w-full flex flex-col">
                 {/* Separator dnia */}
                 {showDayDivider && (
-                  <div className="flex items-center my-4">
-                    <div className="flex-1 border-t border-gray-200"></div>
-                    <span className="px-3 text-xs font-medium text-gray-400">{formatDayHeader(messageTime)}</span>
-                    <div className="flex-1 border-t border-gray-200"></div>
+                  <div className="my-3 text-center">
+                    <span className="px-3 py-1 text-xs text-gray-500 bg-gray-200/70 rounded-full">
+                      {formatDayHeader(messageTime)}
+                    </span>
                   </div>
                 )}
 
-                {/* Wiersz wiadomości: awatar, nazwa i godzina */}
-                <div className="flex w-full items-start gap-3">
-                  <div className="w-9 h-9 rounded-full bg-gray-200 flex items-center justify-center shrink-0 overflow-hidden text-xs font-semibold text-gray-600">{avatar ? <img src={avatar} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" /> : initials || "U"}</div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <span className="text-sm font-semibold text-gray-900">{displayName}</span>
-                      <span className="text-xs text-gray-400">{formatFullDateTime24(messageTime)}</span>
+                {/* Wiersz wiadomości: awatar, nazwa po lewej, data i godzina po prawej */}
+                <div className="flex items-start gap-3">
+                  {avatar ? (
+                    <img
+                      src={avatar}
+                      alt={displayName}
+                      className="w-9 h-9 rounded-full object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                      {initials || "U"}
                     </div>
+                  )}
 
-                    <div className="mt-1 text-sm text-gray-800 whitespace-pre-wrap break-words">{renderMessageWithLinks(msg.message)}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex justify-between items-baseline gap-2">
+                      <span className="font-semibold text-sm text-gray-900">
+                        {displayName}
+                      </span>
+                      <span className="text-xs text-gray-400 shrink-0">
+                        {formatFullDateTime24(messageTime)}
+                      </span>
+                    </div>
+                    <p className="text-sm text-gray-800 mt-1 break-words">
+                      {renderMessageWithLinks(msg.message)}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -363,21 +436,31 @@ function App() {
           })}
         </div>
 
-        {/* Formularz wysyłania wiadomości */}
-        <div className="border-t border-gray-200 bg-white">
-          <form onSubmit={sendMessage} className="flex items-center gap-2">
-            <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} type="text" placeholder="Napisz wiadomość..." className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition" />
-
-            <button type="submit" disabled={!newMessage.trim()} className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0">
-              Send
-            </button>
-
-            <span ref={scroll}></span>
-          </form>
-        </div>
+        {/* Formularz wysyłania wiadomości z odstępem z boków i od dołu */}
+        <form
+          onSubmit={sendMessage}
+          className="p-4 bg-white border-t border-gray-200 flex gap-2"
+        >
+          <input
+            ref={inputRef}
+            autoFocus
+            value={newMessage}
+            onChange={(e) => setNewMessage(e.target.value)}
+            type="text"
+            placeholder="Napisz wiadomość..."
+            className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition"
+          />
+          <button
+            type="submit"
+            disabled={!newMessage.trim() || sending}
+            className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0"
+          >
+            {sending ? "Wysyłanie..." : "Send"}
+          </button>
+        </form>
       </div>
     </div>
   )
 }
 
-export default App
+export default App;
