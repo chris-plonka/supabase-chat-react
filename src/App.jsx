@@ -130,7 +130,7 @@ function App() {
     }
   };
 
-  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:47")
+  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:51")
   const formatFullDateTime24 = (isoString) => {
     if (!isoString) return "";
     const date = new Date(isoString);
@@ -169,23 +169,34 @@ function App() {
     return formatFullDateTime24(isoString);
   };
 
-  // Zamiana linków (http://, https://, www. oraz domen typu domena.pl) na klikalne linki
+  // Niezawodna zamiana linków (http://, https://, www. oraz domen typu strona.pl) na klikalne linki
   const renderMessageWithLinks = (text) => {
     if (!text) return null;
 
-    const urlRegex = /((?:https?:\/\/|www\.)[^\s]+|(?:[a-zA-Z0-9-]+\.)+(?:pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(?:\/[^\s]*)?)/gi;
-    const parts = text.split(urlRegex);
+    // Dzielimy tekst po spacjach i znakach nowej linii, zachowując je w tablicy
+    const tokens = text.split(/(\s+)/);
 
-    return parts.map((part, index) => {
-      if (!part) return null;
+    return tokens.map((token, index) => {
+      // Jeśli token to sama spacja lub enter, zwracamy go bez zmian
+      if (/^\s+$/.test(token)) {
+        return token;
+      }
 
-      if (part.match(/^(?:https?:\/\/|www\.|(?:[a-zA-Z0-9-]+\.)+(?:pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de))/i)) {
-        const cleanPart = part.replace(/[.,!?;:]+$/, "");
-        const trailingPunctuation = part.slice(cleanPart.length);
+      // Oddzielamy ewentualne znaki interpunkcyjne z końca słowa (np. kropkę na końcu zdania)
+      const cleanToken = token.replace(/[.,!?;:)"'\]]+$/, "");
+      const trailingPunctuation = token.slice(cleanToken.length);
 
-        const href = /^https?:\/\//i.test(cleanPart)
-          ? cleanPart
-          : `https://${cleanPart}`;
+      // Sprawdzamy, czy słowo jest linkiem (http://, https://, www. lub domena z rozszerzeniem)
+      const isUrl =
+        /^https?:\/\/.+/i.test(cleanToken) ||
+        /^www\..+\..+/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken);
+
+      if (isUrl) {
+        const href = /^https?:\/\//i.test(cleanToken)
+          ? cleanToken
+          : `https://${cleanToken}`;
 
         return (
           <span key={index}>
@@ -193,17 +204,17 @@ function App() {
               href={href}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              style={{ color: "#007aff", textDecoration: "underline" }}
               className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all"
             >
-              {cleanPart}
+              {cleanToken}
             </a>
             {trailingPunctuation}
           </span>
         );
       }
 
-      return part;
+      return token;
     });
   };
 
@@ -299,16 +310,11 @@ function App() {
                 {/* Wiersz wiadomości */}
                 <div className="flex w-full items-start gap-3">
                   {/* Awatar po lewej */}
-                  <img
-                    src={msg?.avatar}
-                    alt="avatar"
-                    referrerPolicy="no-referrer"
-                    className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0 mt-0.5"
-                  />
+Używaj kodu z rozwagą.
+{/* Imię i nazwisko, czas po prawej oraz czysta treść niżej */}
 
-                  {/* Imię i nazwisko, czas po prawej oraz czysta treść niżej */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2">
+
+
 {displayName}
 
 
