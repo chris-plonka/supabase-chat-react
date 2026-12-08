@@ -130,7 +130,7 @@ function App() {
     }
   };
 
-  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:33")
+  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:47")
   const formatFullDateTime24 = (isoString) => {
     if (!isoString) return "";
     const date = new Date(isoString);
@@ -169,28 +169,40 @@ function App() {
     return formatFullDateTime24(isoString);
   };
 
-  // Zamiana adresów http://, https:// oraz www. na klikalne linki
+  // Zamiana linków (http://, https://, www. oraz domen typu domena.pl) na klikalne linki
   const renderMessageWithLinks = (text) => {
     if (!text) return null;
-    const urlRegex = /((?:https?:\/\/|www\.)[^\s]+)/g;
+
+    const urlRegex = /((?:https?:\/\/|www\.)[^\s]+|(?:[a-zA-Z0-9-]+\.)+(?:pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(?:\/[^\s]*)?)/gi;
     const parts = text.split(urlRegex);
 
     return parts.map((part, index) => {
-      if (part.match(/^(?:https?:\/\/|www\.)/)) {
-        const href = part.startsWith("www.") ? `https://${part}` : part;
+      if (!part) return null;
+
+      if (part.match(/^(?:https?:\/\/|www\.|(?:[a-zA-Z0-9-]+\.)+(?:pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de))/i)) {
+        const cleanPart = part.replace(/[.,!?;:]+$/, "");
+        const trailingPunctuation = part.slice(cleanPart.length);
+
+        const href = /^https?:\/\//i.test(cleanPart)
+          ? cleanPart
+          : `https://${cleanPart}`;
 
         return (
-          <a
-            key={index}
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#007aff] underline hover:text-[#0056b3] break-all"
-          >
-            {part}
-          </a>
+          <span key={index}>
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all"
+            >
+              {cleanPart}
+            </a>
+            {trailingPunctuation}
+          </span>
         );
       }
+
       return part;
     });
   };
@@ -297,29 +309,30 @@ function App() {
                   {/* Imię i nazwisko, czas po prawej oraz czysta treść niżej */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-sm font-semibold text-gray-900 truncate">
-                        {displayName}
-                      </span>
-                      <span className="text-[11px] text-gray-400 whitespace-nowrap shrink-0">
-                        {formatFullDateTime24(msgTime)}
-                      </span>
-                    </div>
+{displayName}
 
-                    <p className="text-[15px] text-gray-800 leading-relaxed break-words mt-0.5">
-                      {renderMessageWithLinks(msg.message)}
-                    </p>
 
-        <form onSubmit={sendMessage} className="flex items-center gap-3 px-4 py-3 bg-white border-t border-gray-200">
-          <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} type="text" placeholder="Napisz wiadomość..." className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition" />
-          <button type="submit" disabled={!newMessage.trim()} className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0">
-            Send
-          </button>
-          <span ref={scroll}></span>
-        </form>
-      </div>
-    </div>
-   );
-  }
+{formatFullDateTime24(msgTime)}
+
+{renderMessageWithLinks(msg.message)}
+);
+})}
+{/* Formularz wysyłania */}
+
+<input
+value={newMessage}
+onChange={(e) => setNewMessage(e.target.value)}
+type="text"
+placeholder="Napisz wiadomość..."
+className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition"
+/>
+
+Send
+
+
+
+
+
+);
 }
-
 export default App;
