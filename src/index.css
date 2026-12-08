@@ -11,18 +11,17 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Ostre rogi na przyciskach, polach tekstowych oraz głównych oknach z cieniem */
+  /* Prostokątne (ostre) wyłącznie przyciski oraz główne okno czatu */
   button,
-  input,
-  textarea,
-  select,
-  [class*="shadow-"] {
+  .shadow-lg,
+  .shadow-xl,
+  .shadow-2xl {
     border-radius: 0px !important;
   }
 
   /* Szare napisy na przyciskach */
   button {
-    color: #6e6e73;
+    color: #6e6e73 !important;
   }
 }
 
