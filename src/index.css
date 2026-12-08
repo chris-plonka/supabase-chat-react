@@ -11,13 +11,15 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Ostre rogi na wszystkich elementach Z WYJĄTKIEM okrągłych wskaźników/kółek */
-  *:not(.rounded-full):not(.online-dot),
-  *:not(.rounded-full):not(.online-dot)::before,
-  *:not(.rounded-full):not(.online-dot)::after {
+  /* Ostre rogi wyłącznie na przyciskach oraz polach formularzy */
+  button,
+  input,
+  textarea,
+  select {
     border-radius: 0px !important;
   }
 
+  /* Szare napisy na przyciskach */
   button {
     color: #6e6e73;
   }
@@ -34,7 +36,7 @@
 
 ::-webkit-scrollbar-thumb {
   background-color: rgba(0, 0, 0, 0.15);
-  border-radius: 0px;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
