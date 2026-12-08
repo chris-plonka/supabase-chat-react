@@ -11,10 +11,10 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Ostre rogi na wszystkich elementach oraz szare napisy na przyciskach */
-  *,
-  *::before,
-  *::after {
+  /* Ostre rogi na wszystkich elementach Z WYJĄTKIEM okrągłych wskaźników/kółek */
+  *:not(.rounded-full):not(.online-dot),
+  *:not(.rounded-full):not(.online-dot)::before,
+  *:not(.rounded-full):not(.online-dot)::after {
     border-radius: 0px !important;
   }
 
