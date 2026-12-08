@@ -11,8 +11,10 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Prostokątne (ostre) wyłącznie przyciski oraz główne okno czatu */
+  /* Prostokątne (ostre) wyłącznie okno czatu, przyciski oraz input */
   button,
+  input,
+  textarea,
   .shadow-lg,
   .shadow-xl,
   .shadow-2xl {
