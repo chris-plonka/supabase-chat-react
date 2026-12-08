@@ -11,15 +11,12 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Ostre rogi na przyciskach, polach tekstowych oraz dużych kontenerach (oknie czatu) */
+  /* Ostre rogi na przyciskach, polach tekstowych oraz głównych oknach z cieniem */
   button,
   input,
   textarea,
   select,
-  .rounded-lg,
-  .rounded-xl,
-  .rounded-2xl,
-  .rounded-3xl {
+  [class*="shadow-"] {
     border-radius: 0px !important;
   }
 
