@@ -76,11 +76,15 @@ function App() {
     e.preventDefault()
     if (!newMessage.trim()) return
 
+    // Pobieranie imienia i nazwiska z metadanych Google (z zapasem na e-mail)
+    const fullName = session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email
+
     supabase.channel("room_one").send({
       type: "broadcast",
       event: "message",
       payload: {
         message: newMessage,
+        full_name: fullName,
         user_name: session?.user?.user_metadata?.email,
         avatar: session?.user?.user_metadata?.avatar_url,
         timestamp: new Date().toISOString(),
@@ -89,7 +93,7 @@ function App() {
     setNewMessage("")
   }
 
-  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:07")
+  // Format dokładnej daty i godziny 24h (np. "08.12.2026, 17:11")
   const formatFullDateTime24 = (isoString) => {
     if (!isoString) return ""
     const date = new Date(isoString)
@@ -153,7 +157,7 @@ function App() {
           {/* Header z efektem rozmycia */}
           <div className="flex justify-between items-center px-6 py-4 bg-gray-50/90 backdrop-blur-md border-b border-gray-200">
             <div>
-              <p className="text-sm font-semibold text-gray-900">{session?.user?.user_metadata?.email}</p>
+              <p className="text-sm font-semibold text-gray-900">{session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.email}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="w-2 h-2 rounded-full bg-green-500 inline-block"></span>
                 <p className="text-xs text-gray-500">
@@ -167,11 +171,12 @@ function App() {
           </div>
 
           {/* Obszar wiadomości */}
-          <div ref={chatContainerRef} className="flex-1 p-5 flex flex-col overflow-y-auto bg-white space-y-4">
+          <div ref={chatContainerRef} className="flex-1 p-5 flex flex-col overflow-y-auto bg-white space-y-5">
             {messages.map((msg, idx) => {
-              const isMe = msg?.user_name === session?.user?.email
               const prevMsg = idx > 0 ? messages[idx - 1] : null
               const showDayDivider = !prevMsg || !isSameCalendarDay(prevMsg.timestamp, msg.timestamp)
+
+              const displayName = msg?.full_name || msg?.user_name || "Użytkownik"
 
               return (
                 <div key={idx} className="w-full flex flex-col">
@@ -184,20 +189,22 @@ function App() {
                     </div>
                   )}
 
-                  {/* Wiersz wiadomości: Awatar po lewej -> Dymek -> Data i godzina po prawej */}
-                  <div className="flex w-full items-center justify-between gap-3">
-                    <div className="flex items-end gap-2.5 max-w-[78%]">
-                      {/* Awatar zawsze po lewej stronie */}
-                      <img src={msg?.avatar} alt="avatar" className="w-8 h-8 rounded-full object-cover border border-gray-200 shrink-0" />
+                  {/* Wiersz wiadomości w stylu Slack/Teams: Awatar po lewej, obok Imię i Nazwisko + data po prawej, niżej czysta wiadomość */}
+                  <div className="flex w-full items-start gap-3">
+                    {/* Okrągły awatar po lewej */}
+                    <img src={msg?.avatar} alt="avatar" className="w-9 h-9 rounded-full object-cover border border-gray-200 shrink-0 mt-0.5" />
 
-                      {/* Zaokrąglony dymek wiadomości */}
-                      <div className={`px-4 py-2.5 text-[15px] leading-snug break-words shadow-xs ${isMe ? "bg-[#007aff] text-white rounded-2xl rounded-bl-xs" : "bg-[#e9e9eb] text-gray-900 rounded-2xl rounded-bl-xs"}`}>
-                        <p>{msg.message}</p>
+                    {/* Kolumna z treścią */}
+                    <div className="flex-1 min-w-0">
+                      {/* Górna linia: Imię i nazwisko po lewej, data i godzina 24h po prawej */}
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-semibold text-gray-900 truncate">{displayName}</span>
+                        <span className="text-[11px] text-gray-400 whitespace-nowrap shrink-0">{formatFullDateTime24(msg?.timestamp)}</span>
                       </div>
-                    </div>
 
-                    {/* Dokładna data i godzina w formacie 24h zawsze po prawej stronie */}
-                    <span className="text-[11px] text-gray-400 whitespace-nowrap shrink-0">{formatFullDateTime24(msg?.timestamp)}</span>
+                      {/* Treść wiadomości poniżej – bez dymka */}
+                      <p className="text-[15px] text-gray-800 leading-relaxed break-words mt-0.5">{msg.message}</p>
+                    </div>
                   </div>
                 </div>
               )
@@ -206,7 +213,7 @@ function App() {
 
           {/* Dolny pasek wprowadzania */}
           <form onSubmit={sendMessage} className="flex items-center gap-3 px-4 py-3 bg-white border-t border-gray-200">
-            <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} type="text" placeholder="iMessage..." className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition" />
+            <input value={newMessage} onChange={(e) => setNewMessage(e.target.value)} type="text" placeholder="Napisz wiadomość..." className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition" />
             <button type="submit" disabled={!newMessage.trim()} className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0">
               Send
             </button>
