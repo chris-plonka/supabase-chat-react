@@ -352,31 +352,90 @@ function App() {
     }
   }, [messages])
 
+  // Górny pasek nawigacyjny bloga (spójny z krzysztofplonka.pl)
+  const BlogNavbar = () => (
+    <nav className="w-full bg-white border-b border-gray-200 shrink-0">
+      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
+        <div className="flex items-center gap-6">
+          <a
+            href="/"
+            className="text-lg font-bold text-gray-900 tracking-tight hover:text-[#007aff] transition"
+          >
+            One Blog
+          </a>
+          <div className="flex items-center gap-4 text-sm font-medium">
+            <a
+              href="/"
+              className="text-gray-600 hover:text-gray-900 transition"
+            >
+              Strona główna
+            </a>
+            <a
+              href="/chat"
+              className="text-[#007aff] font-semibold border-b-2 border-[#007aff] py-4"
+            >
+              Chat
+            </a>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3">
+          {session ? (
+            <>
+              <span className="hidden sm:inline text-xs text-gray-500 truncate max-w-[180px]">
+                {session.user.email}
+              </span>
+              <button
+                onClick={signOut}
+                className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-none transition cursor-pointer"
+              >
+                Wyloguj
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={signIn}
+              className="px-3 py-1.5 bg-gray-900 hover:bg-gray-800 text-white text-xs font-semibold rounded-none transition cursor-pointer"
+            >
+              Log in
+            </button>
+          )}
+        </div>
+      </div>
+    </nav>
+  )
+
   if (authLoading) {
     return (
-      <div className="w-full flex h-screen justify-center items-center bg-[#f2f2f7] p-4 font-sans">
-        <p className="text-sm text-gray-500">Ładowanie czatu...</p>
+      <div className="w-full min-h-screen flex flex-col bg-[#f2f2f7] font-sans">
+        <BlogNavbar />
+        <div className="flex-1 flex justify-center items-center p-4">
+          <p className="text-sm text-gray-500">Ładowanie czatu...</p>
+        </div>
       </div>
     )
   }
 
   if (!session) {
     return (
-      <div className="w-full flex h-screen justify-center items-center bg-[#f2f2f7] p-4 font-sans">
-        <div className="bg-white p-8 rounded-none shadow-lg border border-gray-200 text-center max-w-sm w-full">
-          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">
-            💬
+      <div className="w-full min-h-screen flex flex-col bg-[#f2f2f7] font-sans">
+        <BlogNavbar />
+        <div className="flex-1 flex justify-center items-center p-4">
+          <div className="bg-white p-8 rounded-none shadow-lg border border-gray-200 text-center max-w-sm w-full">
+            <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">
+              💬
+            </div>
+            <h1 className="text-xl font-bold text-gray-900 mb-2">iChat</h1>
+            <p className="text-sm text-gray-500 mb-6">
+              Zaloguj się kontem bloga, aby dołączyć do rozmowy w czasie rzeczywistym
+            </p>
+            <button
+              onClick={signIn}
+              className="w-full py-3 px-4 bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer"
+            >
+              Sign in with Google
+            </button>
           </div>
-          <h1 className="text-xl font-bold text-gray-900 mb-2">iChat</h1>
-          <p className="text-sm text-gray-500 mb-6">
-            Zaloguj się, aby dołączyć do rozmowy w czasie rzeczywistym
-          </p>
-          <button
-            onClick={signIn}
-            className="w-full py-3 px-4 bg-gray-200 hover:bg-gray-300 text-gray-600 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer"
-          >
-            Sign in with Google
-          </button>
         </div>
       </div>
     )
@@ -388,202 +447,208 @@ function App() {
     session.user.email
 
   return (
-    <div className="w-full flex h-screen justify-center items-center bg-[#f2f2f7] p-2 sm:p-6 font-sans">
-      <div className="bg-white border border-gray-200/80 max-w-[1200px] w-full h-[85vh] rounded-none shadow-xl flex flex-col overflow-hidden">
-        {/* Główny nagłówek */}
-        <header className="px-6 py-4 border-b border-gray-200 flex justify-between items-center bg-white shrink-0">
-          <div>
-            <p className="font-semibold text-gray-900">{myDisplayName}</p>
-            <p className="text-xs text-gray-500">
-              {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
-            </p>
-          </div>
-          <button
-            onClick={signOut}
-            className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-semibold rounded-none transition cursor-pointer"
-          >
-            Sign out
-          </button>
-        </header>
+    <div className="w-full h-screen flex flex-col bg-[#f2f2f7] font-sans overflow-hidden">
+      {/* Górne menu bloga */}
+      <BlogNavbar />
 
-        {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
-        <div className="flex flex-1 min-h-0">
-          {/* LEWY PANEL: Lista zalogowanych użytkowników */}
-          <aside className="w-72 sm:w-80 border-r border-gray-200 bg-white flex flex-col shrink-0">
-            <div className="px-4 py-3 border-b border-gray-200 bg-[#f9f9fb]">
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                Zalogowani użytkownicy
+      {/* Kontener główny czatu */}
+      <div className="flex-1 flex justify-center items-center p-2 sm:p-6 min-h-0">
+        <div className="bg-white border border-gray-200/80 max-w-[1200px] w-full h-full rounded-none shadow-xl flex flex-col overflow-hidden">
+          {/* Nagłówek czatu */}
+          <header className="px-6 py-3.5 border-b border-gray-200 flex justify-between items-center bg-white shrink-0">
+            <div>
+              <p className="font-semibold text-gray-900">{myDisplayName}</p>
+              <p className="text-xs text-gray-500">
+                {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
               </p>
             </div>
+            <a
+              href="/"
+              className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-none transition"
+            >
+              ← Powrót do bloga
+            </a>
+          </header>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
-              {onlineUsers.length === 0 ? (
-                <p className="p-4 text-xs text-gray-400 text-center">
-                  Brak innych zalogowanych użytkowników online.
-                </p>
-              ) : (
-                onlineUsers.map((user) => {
-                  const isSelected = selectedUser?.email === user.email
-                  const userInitials = (user.name || "U")
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((part) => part[0])
-                    .join("")
-                    .toUpperCase()
-
-                  return (
-                    <button
-                      key={user.email}
-                      onClick={() => setSelectedUser(user)}
-                      className={`w-full px-4 py-3 flex items-center gap-3 text-left transition cursor-pointer ${
-                        isSelected
-                          ? "bg-[#007aff]/10 border-l-4 border-l-[#007aff]"
-                          : "hover:bg-[#f9f9fb]"
-                      }`}
-                    >
-                      <div className="relative shrink-0">
-                        {user.avatar ? (
-                          <img
-                            src={user.avatar}
-                            alt={user.name}
-                            className="w-9 h-9 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">
-                            {userInitials}
-                          </div>
-                        )}
-                        <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full"></span>
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-gray-900 truncate">
-                          {user.name}
-                        </p>
-                        <p className="text-xs text-gray-500 truncate">{user.email}</p>
-                      </div>
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </aside>
-
-          {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 */}
-          <main className="flex-1 flex flex-col min-w-0 bg-[#f9f9fb]">
-            {!selectedUser ? (
-              <div className="flex-1 flex items-center justify-center p-6 text-center">
-                <p className="text-sm text-gray-400">
-                  Wybierz użytkownika z listy po lewej stronie, aby rozpocząć prywatną rozmowę.
+          {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
+          <div className="flex flex-1 min-h-0">
+            {/* LEWY PANEL: Lista zalogowanych użytkowników */}
+            <aside className="w-72 sm:w-80 border-r border-gray-200 bg-white flex flex-col shrink-0">
+              <div className="px-4 py-3 border-b border-gray-200 bg-[#f9f9fb]">
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  Zalogowani użytkownicy
                 </p>
               </div>
-            ) : (
-              <>
-                {/* Pasek aktywnego rozmówcy */}
-                <div className="px-6 py-3 border-b border-gray-200 bg-white flex items-center gap-2 shrink-0">
-                  <span className="w-2 h-2 rounded-full bg-green-500"></span>
-                  <span className="text-sm font-semibold text-gray-900">
-                    Rozmowa z: {selectedUser.name}
-                  </span>
-                </div>
 
-                {/* Lista wiadomości */}
-                <div
-                  ref={chatContainerRef}
-                  className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#f9f9fb]"
-                >
-                  {messages.length === 0 ? (
-                    <p className="text-center text-xs text-gray-400 my-4">
-                      Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!
-                    </p>
-                  ) : (
-                    messages.map((msg, index) => {
-                      const previousMessage = index > 0 ? messages[index - 1] : null
-                      const messageTime = msg.created_at || msg.timestamp
-                      const previousTime = previousMessage
-                        ? previousMessage.created_at || previousMessage.timestamp
-                        : null
-                      const showDayDivider =
-                        !previousMessage || !isSameCalendarDay(previousTime, messageTime)
-                      const displayName = msg.full_name || msg.user_name || "Użytkownik"
-                      const avatar = msg.avatar || ""
-                      const initials = displayName
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .slice(0, 2)
-                        .map((part) => part[0])
-                        .join("")
-                        .toUpperCase()
+              <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+                {onlineUsers.length === 0 ? (
+                  <p className="p-4 text-xs text-gray-400 text-center">
+                    Brak innych zalogowanych użytkowników online.
+                  </p>
+                ) : (
+                  onlineUsers.map((user) => {
+                    const isSelected = selectedUser?.email === user.email
+                    const userInitials = (user.name || "U")
+                      .split(/\s+/)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .map((part) => part[0])
+                      .join("")
+                      .toUpperCase()
 
-                      return (
-                        <div key={msg.id || index} className="w-full flex flex-col">
-                          {showDayDivider && (
-                            <div className="my-3 text-center">
-                              <span className="px-3 py-1 text-xs text-gray-500 bg-gray-200/70 rounded-full">
-                                {formatDayHeader(messageTime)}
-                              </span>
+                    return (
+                      <button
+                        key={user.email}
+                        onClick={() => setSelectedUser(user)}
+                        className={`w-full px-4 py-3 flex items-center gap-3 text-left transition cursor-pointer ${
+                          isSelected
+                            ? "bg-[#007aff]/10 border-l-4 border-l-[#007aff]"
+                            : "hover:bg-[#f9f9fb]"
+                        }`}
+                      >
+                        <div className="relative shrink-0">
+                          {user.avatar ? (
+                            <img
+                              src={user.avatar}
+                              alt={user.name}
+                              className="w-9 h-9 rounded-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">
+                              {userInitials}
                             </div>
                           )}
+                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 border-white rounded-full"></span>
+                        </div>
 
-                          <div className="flex items-start gap-3">
-                            {avatar ? (
-                              <img
-                                src={avatar}
-                                alt={displayName}
-                                className="w-9 h-9 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                {initials || "U"}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-gray-900 truncate">
+                            {user.name}
+                          </p>
+                          <p className="text-xs text-gray-500 truncate">{user.email}</p>
+                        </div>
+                      </button>
+                    )
+                  })
+                )}
+              </div>
+            </aside>
+
+            {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 */}
+            <main className="flex-1 flex flex-col min-w-0 bg-[#f9f9fb]">
+              {!selectedUser ? (
+                <div className="flex-1 flex items-center justify-center p-6 text-center">
+                  <p className="text-sm text-gray-400">
+                    Wybierz użytkownika z listy po lewej stronie, aby rozpocząć prywatną rozmowę.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Pasek aktywnego rozmówcy */}
+                  <div className="px-6 py-3 border-b border-gray-200 bg-white flex items-center gap-2 shrink-0">
+                    <span className="w-2 h-2 rounded-full bg-green-500"></span>
+                    <span className="text-sm font-semibold text-gray-900">
+                      Rozmowa z: {selectedUser.name}
+                    </span>
+                  </div>
+
+                  {/* Lista wiadomości */}
+                  <div
+                    ref={chatContainerRef}
+                    className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#f9f9fb]"
+                  >
+                    {messages.length === 0 ? (
+                      <p className="text-center text-xs text-gray-400 my-4">
+                        Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!
+                      </p>
+                    ) : (
+                      messages.map((msg, index) => {
+                        const previousMessage = index > 0 ? messages[index - 1] : null
+                        const messageTime = msg.created_at || msg.timestamp
+                        const previousTime = previousMessage
+                          ? previousMessage.created_at || previousMessage.timestamp
+                          : null
+                        const showDayDivider =
+                          !previousMessage || !isSameCalendarDay(previousTime, messageTime)
+                        const displayName = msg.full_name || msg.user_name || "Użytkownik"
+                        const avatar = msg.avatar || ""
+                        const initials = displayName
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((part) => part[0])
+                          .join("")
+                          .toUpperCase()
+
+                        return (
+                          <div key={msg.id || index} className="w-full flex flex-col">
+                            {showDayDivider && (
+                              <div className="my-3 text-center">
+                                <span className="px-3 py-1 text-xs text-gray-500 bg-gray-200/70 rounded-full">
+                                  {formatDayHeader(messageTime)}
+                                </span>
                               </div>
                             )}
 
-                            <div className="flex-1 min-w-0">
-                              <div className="flex justify-between items-baseline gap-2">
-                                <span className="font-semibold text-sm text-gray-900">
-                                  {displayName}
-                                </span>
-                                <span className="text-xs text-gray-400 shrink-0">
-                                  {formatFullDateTime24(messageTime)}
-                                </span>
+                            <div className="flex items-start gap-3">
+                              {avatar ? (
+                                <img
+                                  src={avatar}
+                                  alt={displayName}
+                                  className="w-9 h-9 rounded-full object-cover shrink-0"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">
+                                  {initials || "U"}
+                                </div>
+                              )}
+
+                              <div className="flex-1 min-w-0">
+                                <div className="flex justify-between items-baseline gap-2">
+                                  <span className="font-semibold text-sm text-gray-900">
+                                    {displayName}
+                                  </span>
+                                  <span className="text-xs text-gray-400 shrink-0">
+                                    {formatFullDateTime24(messageTime)}
+                                  </span>
+                                </div>
+                                <p className="text-sm text-gray-800 mt-1 break-words">
+                                  {renderMessageWithLinks(msg.message)}
+                                </p>
                               </div>
-                              <p className="text-sm text-gray-800 mt-1 break-words">
-                                {renderMessageWithLinks(msg.message)}
-                              </p>
                             </div>
                           </div>
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
+                        )
+                      })
+                    )}
+                  </div>
 
-                {/* Formularz wysyłania wiadomości */}
-                <form
-                  onSubmit={sendMessage}
-                  className="p-4 bg-white border-t border-gray-200 flex gap-2 shrink-0"
-                >
-                  <input
-                    ref={inputRef}
-                    autoFocus
-                    value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
-                    type="text"
-                    placeholder={`Napisz wiadomość do ${selectedUser.name}...`}
-                    className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newMessage.trim() || sending}
-                    className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0"
+                  {/* Formularz wysyłania wiadomości */}
+                  <form
+                    onSubmit={sendMessage}
+                    className="p-4 bg-white border-t border-gray-200 flex gap-2 shrink-0"
                   >
-                    {sending ? "Wysyłanie..." : "Send"}
-                  </button>
-                </form>
-              </>
-            )}
-          </main>
+                    <input
+                      ref={inputRef}
+                      autoFocus
+                      value={newMessage}
+                      onChange={(e) => setNewMessage(e.target.value)}
+                      type="text"
+                      placeholder={`Napisz wiadomość do ${selectedUser.name}...`}
+                      className="flex-1 py-2.5 px-4 bg-[#f2f2f7] text-gray-900 placeholder-gray-400 text-[15px] rounded-none border border-gray-300/70 focus:outline-none focus:bg-white focus:border-[#007aff] transition"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newMessage.trim() || sending}
+                      className="px-5 py-2.5 bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0"
+                    >
+                      {sending ? "Wysyłanie..." : "Send"}
+                    </button>
+                  </form>
+                </>
+              )}
+            </main>
+          </div>
         </div>
       </div>
     </div>
