@@ -1,6 +1,68 @@
 import { useEffect, useRef, useState } from "react"
 import { supabase } from "../supbaseClient"
 
+// Wpisz ID projektu Supabase bloga (znajdziesz w URL projektu: https://<ID>.supabase.co)
+const BLOG_SUPABASE_REF = "lngupnuohjcuwxjfebqd"
+
+export default function App() {
+  const [session, setSession] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const checkAuth = async () => {
+      // 1. Sprawdź czy użytkownik jest już zalogowany w czacie
+      const { data: { session: chatSession } } = await supabase.auth.getSession()
+
+      if (chatSession) {
+        setSession(chatSession)
+        setLoading(false)
+        return
+      }
+
+      // 2. Sprawdź w localStorage, czy użytkownik jest zalogowany na blogu
+      const blogSessionRaw = localStorage.getItem(`sb-${BLOG_SUPABASE_REF}-auth-token`)
+
+      if (!blogSessionRaw) {
+        // Nie jest zalogowany ani w czacie, ani na blogu -> wyrzuć na bloga
+        window.location.href = 'https://krzysztofplonka.pl'
+        return
+      }
+
+      // 3. Jest zalogowany na blogu, ale jeszcze nie w czacie -> zaloguj automatycznie przez Google
+      await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: 'https://krzysztofplonka.pl',
+          queryParams: {
+            prompt: 'none', // ciche logowanie bez ponownego pytania o wybór konta Google
+          },
+        },
+      })
+    }
+
+    checkAuth()
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession)
+      setLoading(false)
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  if (loading || !session) {
+    return <div className="flex h-screen items-center justify-center">Autoryzacja czatu...</div>
+  }
+
+  return <TwojKomponentCzatu user={session.user} />
+}
+
+
+
+
+
+
+
 function App() {
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -467,4 +529,4 @@ function App() {
   )
 }
 
-export default App;
+export default App
