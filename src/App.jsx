@@ -63,7 +63,7 @@ export default function App() {
 
 
 
-function App() {
+
   const [session, setSession] = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [messages, setMessages] = useState([])
@@ -529,4 +529,4 @@ function App() {
   )
 }
 
-export default App
+export default App;
