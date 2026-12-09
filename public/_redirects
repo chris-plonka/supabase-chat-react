@@ -1,2 +1,0 @@
-/chat/assets/*  /assets/:splat  200
-/chat/*         /index.html     200

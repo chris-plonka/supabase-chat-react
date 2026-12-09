@@ -16,46 +16,55 @@ function App() {
 
   const currentUserEmail = session?.user?.email?.toLowerCase().trim() || ""
 
+  // Unikalne ID pokoju dla Ciebie i wybranej osoby (sortowanie alfabetyczne e-maili)
   const roomId =
     currentUserEmail && selectedUser?.email
       ? [currentUserEmail, selectedUser.email.toLowerCase().trim()].sort().join("_")
       : null
 
-  // 1. Logowanie: pobranie istniejącej sesji i nasłuchiwanie zmian autoryzacji.
+  // 1. Logowanie: pobranie sesji bezpośrednio z NextAuth bloga (/api/auth/session)
   useEffect(() => {
     mountedRef.current = true
-    let subscription
 
-    const initializeAuth = async () => {
-      const {
-        data: { subscription: authSubscription },
-      } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-        setSession(nextSession)
-        setAuthLoading(false)
-      })
+    const fetchBlogSession = async () => {
+      try {
+        const response = await fetch("/api/auth/session", {
+          credentials: "include",
+        })
 
-      subscription = authSubscription
+        if (response.ok) {
+          const data = await response.json()
 
-      const {
-        data: { session: currentSession },
-        error,
-      } = await supabase.auth.getSession()
-
-      if (error) {
-        console.error("Błąd pobierania sesji:", error)
+          if (mountedRef.current && data?.user?.email) {
+            setSession({
+              user: {
+                id: data.user.email,
+                email: data.user.email,
+                user_metadata: {
+                  full_name: data.user.name || data.user.email,
+                  name: data.user.name || data.user.email,
+                  avatar_url: data.user.image || "",
+                },
+              },
+            })
+            setAuthLoading(false)
+            return
+          }
+        }
+      } catch (err) {
+        console.error("Błąd pobierania sesji z bloga:", err)
       }
 
       if (mountedRef.current) {
-        setSession(currentSession)
+        setSession(null)
         setAuthLoading(false)
       }
     }
 
-    initializeAuth()
+    fetchBlogSession()
 
     return () => {
       mountedRef.current = false
-      subscription?.unsubscribe()
     }
   }, [])
 
@@ -66,25 +75,15 @@ function App() {
     }
   }, [authLoading, session, selectedUser])
 
-  // Logowanie przez Google.
-  const signIn = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-    })
-
-    if (error) {
-      console.error("Błąd logowania Google:", error)
-    }
+  // Logowanie przez NextAuth bloga
+  const signIn = () => {
+    window.location.href = "/api/auth/signin?callbackUrl=/chat"
   }
 
-  // Wylogowanie.
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
+  // Wylogowanie przez NextAuth bloga
+  const signOut = () => {
     setSelectedUser(null)
-
-    if (error) {
-      console.error("Błąd wylogowania:", error)
-    }
+    window.location.href = "/api/auth/signout?callbackUrl=/chat"
   }
 
   // 2. Globalny kanał obecności (lista zalogowanych użytkowników po lewej stronie).
@@ -410,7 +409,7 @@ function App() {
         {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
         <div className="flex flex-1 min-h-0">
           {/* LEWY PANEL: Lista zalogowanych użytkowników */}
-          <aside className="w-72 border-r border-gray-200 bg-white flex flex-col shrink-0">
+          <aside className="w-72 sm:w-80 border-r border-gray-200 bg-white flex flex-col shrink-0">
             <div className="px-4 py-3 border-b border-gray-200 bg-[#f9f9fb]">
               <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
                 Zalogowani użytkownicy
@@ -472,7 +471,7 @@ function App() {
           </aside>
 
           {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 */}
-          <main className="flex-1 flex flex-col bg-[#f9f9fb] min-w-0">
+          <main className="flex-1 flex flex-col min-w-0 bg-[#f9f9fb]">
             {!selectedUser ? (
               <div className="flex-1 flex items-center justify-center p-6 text-center">
                 <p className="text-sm text-gray-400">
@@ -482,7 +481,7 @@ function App() {
             ) : (
               <>
                 {/* Pasek aktywnego rozmówcy */}
-                <div className="px-6 py-3 bg-white border-b border-gray-200 flex items-center gap-2 shrink-0">
+                <div className="px-6 py-3 border-b border-gray-200 bg-white flex items-center gap-2 shrink-0">
                   <span className="w-2 h-2 rounded-full bg-green-500"></span>
                   <span className="text-sm font-semibold text-gray-900">
                     Rozmowa z: {selectedUser.name}
@@ -492,10 +491,10 @@ function App() {
                 {/* Lista wiadomości */}
                 <div
                   ref={chatContainerRef}
-                  className="flex-1 overflow-y-auto p-6 space-y-4"
+                  className="flex-1 overflow-y-auto p-6 space-y-4 bg-[#f9f9fb]"
                 >
                   {messages.length === 0 ? (
-                    <p className="text-xs text-gray-400 text-center mt-8">
+                    <p className="text-center text-xs text-gray-400 my-4">
                       Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!
                     </p>
                   ) : (
@@ -519,7 +518,6 @@ function App() {
 
                       return (
                         <div key={msg.id || index} className="w-full flex flex-col">
-                          {/* Separator dnia */}
                           {showDayDivider && (
                             <div className="my-3 text-center">
                               <span className="px-3 py-1 text-xs text-gray-500 bg-gray-200/70 rounded-full">
@@ -528,7 +526,6 @@ function App() {
                             </div>
                           )}
 
-                          {/* Wiersz wiadomości */}
                           <div className="flex items-start gap-3">
                             {avatar ? (
                               <img
