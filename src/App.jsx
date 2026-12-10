@@ -8,6 +8,7 @@ function App() {
   const [newMessage, setNewMessage] = useState("")
   const [onlineUsers, setOnlineUsers] = useState([])
   const [selectedUser, setSelectedUser] = useState(null)
+  const [unreadByRoom, setUnreadByRoom] = useState({})
   const [sending, setSending] = useState(false)
 
   // Stany dla paska nawigacji (identycznego jak w blogu)
@@ -28,6 +29,36 @@ function App() {
   const dropdownRef = useRef(null)
 
   const currentUserEmail = session?.user?.email?.toLowerCase().trim() || ""
+
+  const getRoomId = (email1, email2) => {
+    if (!email1 || !email2) return null
+    return [email1.toLowerCase().trim(), email2.toLowerCase().trim()].sort().join("_")
+  }
+
+  const roomId = getRoomId(currentUserEmail, selectedUser?.email)
+
+  const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
+
+  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads
+  const markRoomAsRead = async (targetRoomId) => {
+    if (!currentUserEmail || !targetRoomId) return
+
+    setUnreadByRoom((prev) => {
+      if (!prev[targetRoomId]) return prev
+      const updated = { ...prev }
+      delete updated[targetRoomId]
+      return updated
+    })
+
+    await supabase.from("chat_reads").upsert(
+      {
+        user_email: currentUserEmail,
+        room_id: targetRoomId,
+        last_read_at: new Date().toISOString(),
+      },
+      { onConflict: "user_email,room_id" }
+    )
+  }
 
   // Synchronizacja trybu ciemnego/jasnego z klasą .dark i localStorage
   useEffect(() => {
@@ -51,12 +82,6 @@ function App() {
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
-
-  // Unikalne ID pokoju dla Ciebie i wybranej osoby
-  const roomId =
-    currentUserEmail && selectedUser?.email
-      ? [currentUserEmail, selectedUser.email.toLowerCase().trim()].sort().join("_")
-      : null
 
   // 1. Logowanie: pobranie sesji bezpośrednio z NextAuth bloga (/api/auth/session)
   useEffect(() => {
@@ -103,6 +128,46 @@ function App() {
       mountedRef.current = false
     }
   }, [])
+
+  // Pobranie początkowych nieprzeczytanych wiadomości dla wszystkich pokoi
+  useEffect(() => {
+    if (!currentUserEmail) {
+      setUnreadByRoom({})
+      return
+    }
+
+    const fetchAllUnread = async () => {
+      const { data: reads } = await supabase
+        .from("chat_reads")
+        .select("room_id, last_read_at")
+        .eq("user_email", currentUserEmail)
+
+      const readMap = new Map(
+        (reads || []).map((r) => [r.room_id, new Date(r.last_read_at).getTime()])
+      )
+
+      const { data: msgs } = await supabase
+        .from("messages")
+        .select("room_id, created_at, user_name")
+        .ilike("room_id", `%${currentUserEmail}%`)
+        .neq("user_name", currentUserEmail)
+
+      if (!msgs) return
+
+      const counts = {}
+      msgs.forEach((msg) => {
+        const lastRead = readMap.get(msg.room_id) || 0
+        const msgTime = new Date(msg.created_at).getTime()
+        if (msgTime > lastRead) {
+          counts[msg.room_id] = (counts[msg.room_id] || 0) + 1
+        }
+      })
+
+      setUnreadByRoom(counts)
+    }
+
+    fetchAllUnread()
+  }, [currentUserEmail])
 
   useEffect(() => {
     if (!authLoading && session && selectedUser && inputRef.current) {
@@ -173,6 +238,43 @@ function App() {
     }
   }, [session?.user, currentUserEmail])
 
+  // Globalne nasłuchiwanie nowych wiadomości do aktualizacji liczników dla innych rozmówców
+  useEffect(() => {
+    if (!currentUserEmail) return undefined
+
+    const globalMsgChannel = supabase
+      .channel("global-unread-listener")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "messages",
+        },
+        (payload) => {
+          const newMsg = payload.new
+          if (
+            newMsg.room_id?.includes(currentUserEmail) &&
+            newMsg.user_name !== currentUserEmail
+          ) {
+            if (newMsg.room_id === roomId) {
+              markRoomAsRead(roomId)
+            } else {
+              setUnreadByRoom((prev) => ({
+                ...prev,
+                [newMsg.room_id]: (prev[newMsg.room_id] || 0) + 1,
+              }))
+            }
+          }
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(globalMsgChannel)
+    }
+  }, [currentUserEmail, roomId])
+
   // 3. Historia wiadomości oraz kanał Realtime dla wybranego pokoju 1-na-1
   useEffect(() => {
     if (!session?.user?.id || !roomId) {
@@ -181,6 +283,8 @@ function App() {
     }
 
     let active = true
+
+    markRoomAsRead(roomId)
 
     const fetchMessages = async () => {
       const { data, error } = await supabase
@@ -271,6 +375,7 @@ function App() {
       }
 
       if (data) {
+        markRoomAsRead(roomId)
         setMessages((previousMessages) => {
           if (previousMessages.some((message) => message.id === data.id)) {
             return previousMessages
@@ -379,7 +484,7 @@ function App() {
     .join("")
     .toUpperCase()
 
-  // Wspólny pasek nawigacji identyczny jak w blogu (Navbar + Menu + ThemeToggle + Write + Chat)
+  // Wspólny pasek nawigacji identyczny jak w blogu (Navbar + Menu + ThemeToggle + Blog + Chat)
   const renderNavbar = () => (
     <header
       className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${
@@ -393,8 +498,20 @@ function App() {
           One Blog
         </a>
 
-        <div className="flex items-center gap-3 sm:gap-4">
-          {/* Prześwitujący przycisk Chat (aktywny) */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Przycisk powrotu na Blog */}
+          <a
+            href="/"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-sm font-medium transition cursor-pointer ${
+              darkMode
+                ? "border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-200"
+                : "border-gray-200 bg-gray-100/80 hover:bg-gray-200/80 text-gray-700"
+            }`}
+          >
+            ← Blog
+          </a>
+
+          {/* Prześwitujący przycisk Chat (aktywny) z sumą nieprzeczytanych wiadomości */}
           <a
             href="/chat"
             className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl backdrop-blur-md border text-sm font-medium shadow-sm transition cursor-pointer ${
@@ -405,10 +522,12 @@ function App() {
           >
             <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
             Chat
+            {totalUnreadCount > 0 && (
+              <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
+                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
+              </span>
+            )}
           </a>
-
-
-         
 
           {/* ThemeToggle (Słońce / Księżyc) */}
           <button
@@ -649,6 +768,16 @@ function App() {
               {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
             </p>
           </div>
+          <a
+            href="/"
+            className={`px-3 py-1.5 text-xs font-semibold rounded-none border transition ${
+              darkMode
+                ? "border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
+                : "border-gray-300 bg-gray-100 hover:bg-gray-200 text-gray-700"
+            }`}
+          >
+            Powrót na Blog
+          </a>
         </div>
 
         {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
@@ -691,6 +820,9 @@ function App() {
               ) : (
                 onlineUsers.map((user) => {
                   const isSelected = selectedUser?.email === user.email
+                  const targetRoomId = getRoomId(currentUserEmail, user.email)
+                  const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
+
                   const userInitials = (user.name || "U")
                     .split(/\s+/)
                     .filter(Boolean)
@@ -740,6 +872,12 @@ function App() {
                           {user.email}
                         </p>
                       </div>
+
+                      {unread > 0 && (
+                        <span className="ml-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shrink-0">
+                          {unread > 99 ? "99+" : unread}
+                        </span>
+                      )}
                     </button>
                   )
                 })
