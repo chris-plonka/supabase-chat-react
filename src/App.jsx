@@ -184,7 +184,7 @@ function App() {
     window.location.href = "/api/auth/signout?callbackUrl=/"
   }
 
-  // 2. Globalny kanał obecności (lista zalogowanych użytkowników po lewej stronie)
+  // 2. Globalny kanał obecności (lista zalogowanych użytkowników)
   useEffect(() => {
     if (!session?.user) {
       setOnlineUsers([])
@@ -484,7 +484,7 @@ function App() {
     .join("")
     .toUpperCase()
 
-  // Wspólny pasek nawigacji identyczny jak w blogu (Navbar + Menu + ThemeToggle + Blog + Chat)
+  // Wspólny pasek nawigacji (bez przycisków <- Blog oraz Powrót na Blog)
   const renderNavbar = () => (
     <header
       className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${
@@ -499,18 +499,6 @@ function App() {
         </a>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Przycisk powrotu na Blog */}
-          <a
-            href="/"
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-sm font-medium transition cursor-pointer ${
-              darkMode
-                ? "border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800 text-zinc-200"
-                : "border-gray-200 bg-gray-100/80 hover:bg-gray-200/80 text-gray-700"
-            }`}
-          >
-            ← Blog
-          </a>
-
           {/* Prześwitujący przycisk Chat (aktywny) z sumą nieprzeczytanych wiadomości */}
           <a
             href="/chat"
@@ -577,7 +565,7 @@ function App() {
             )}
           </button>
 
-          {/* Menu użytkownika (identyczne jak Menu.tsx) */}
+          {/* Menu użytkownika */}
           {!session ? (
             <button
               type="button"
@@ -745,20 +733,22 @@ function App() {
 
   return (
     <div
-      className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-2 sm:p-6 font-sans transition-colors ${
+      className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${
         darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
       }`}
     >
       {renderNavbar()}
 
       <div
-        className={`border max-w-[1200px] w-full h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
+        className={`border-0 sm:border max-w-[1200px] w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
           darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"
         }`}
       >
-        {/* Pasek statusu czatu */}
+        {/* Pasek statusu czatu (na telefonie widoczny tylko na liście użytkowników) */}
         <div
-          className={`px-6 py-3 border-b flex justify-between items-center shrink-0 ${
+          className={`${
+            selectedUser ? "hidden md:flex" : "flex"
+          } px-4 sm:px-6 py-3 border-b justify-between items-center shrink-0 ${
             darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
           }`}
         >
@@ -768,23 +758,15 @@ function App() {
               {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
             </p>
           </div>
-          <a
-            href="/"
-            className={`px-3 py-1.5 text-xs font-semibold rounded-none border transition ${
-              darkMode
-                ? "border-zinc-700 bg-zinc-800 hover:bg-zinc-700 text-zinc-200"
-                : "border-gray-300 bg-gray-100 hover:bg-gray-200 text-gray-700"
-            }`}
-          >
-            Powrót na Blog
-          </a>
         </div>
 
         {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
         <div className="flex flex-1 min-h-0">
-          {/* LEWY PANEL: Lista zalogowanych użytkowników */}
+          {/* LEWY PANEL: Lista zalogowanych użytkowników (na telefonie 100% ekranu, znika po wybraniu rozmówcy) */}
           <aside
-            className={`w-64 sm:w-80 border-r flex flex-col shrink-0 ${
+            className={`${
+              selectedUser ? "hidden md:flex" : "flex"
+            } w-full md:w-80 md:border-r flex-col shrink-0 ${
               darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
             }`}
           >
@@ -835,9 +817,9 @@ function App() {
                     <button
                       key={user.email}
                       onClick={() => setSelectedUser(user)}
-                      className={`w-full px-4 py-3 flex items-center gap-3 text-left transition cursor-pointer ${
+                      className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
                         isSelected
-                          ? "bg-[#007aff]/15 border-l-4 border-l-[#007aff]"
+                          ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]"
                           : darkMode
                           ? "hover:bg-zinc-800/60"
                           : "hover:bg-[#f9f9fb]"
@@ -885,9 +867,11 @@ function App() {
             </div>
           </aside>
 
-          {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 */}
+          {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 (na telefonie pełny ekran po wybraniu użytkownika) */}
           <main
-            className={`flex-1 flex flex-col min-w-0 ${
+            className={`${
+              selectedUser ? "flex" : "hidden md:flex"
+            } flex-1 flex-col min-w-0 w-full ${
               darkMode ? "bg-zinc-950/60" : "bg-[#f9f9fb]"
             }`}
           >
@@ -904,19 +888,35 @@ function App() {
             ) : (
               <>
                 <div
-                  className={`px-6 py-3 border-b flex items-center gap-2 shrink-0 ${
+                  className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${
                     darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
                   }`}
                 >
-                  <span className="w-2 h-2 rounded-full bg-green-500"></span>
-                  <span className="text-sm font-semibold">
-                    Rozmowa z: {selectedUser.name}
-                  </span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {/* Przycisk powrotu do listy użytkowników na ekranach mobilnych */}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUser(null)}
+                      aria-label="Powrót do listy użytkowników"
+                      className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
+                        darkMode
+                          ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100"
+                          : "bg-gray-100 hover:bg-gray-200 text-gray-800"
+                      }`}
+                    >
+                      ← Wróć
+                    </button>
+
+                    <span className="w-2 h-2 rounded-full bg-green-500 shrink-0"></span>
+                    <span className="text-sm font-semibold truncate">
+                      {selectedUser.name}
+                    </span>
+                  </div>
                 </div>
 
                 <div
                   ref={chatContainerRef}
-                  className="flex-1 overflow-y-auto p-6 space-y-4"
+                  className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
                 >
                   {messages.length === 0 ? (
                     <p
@@ -1004,7 +1004,7 @@ function App() {
 
                 <form
                   onSubmit={sendMessage}
-                  className={`p-4 border-t flex gap-2 shrink-0 ${
+                  className={`p-3 sm:p-4 border-t flex gap-2 shrink-0 ${
                     darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
                   }`}
                 >
@@ -1015,7 +1015,7 @@ function App() {
                     onChange={(e) => setNewMessage(e.target.value)}
                     type="text"
                     placeholder={`Napisz wiadomość do ${selectedUser.name}...`}
-                    className={`flex-1 py-2.5 px-4 text-[15px] rounded-none border focus:outline-none focus:border-[#007aff] transition ${
+                    className={`flex-1 py-2.5 px-3.5 sm:px-4 text-[15px] rounded-none border focus:outline-none focus:border-[#007aff] transition ${
                       darkMode
                         ? "bg-zinc-800 text-zinc-100 placeholder-zinc-500 border-zinc-700 focus:bg-zinc-900"
                         : "bg-[#f2f2f7] text-gray-900 placeholder-gray-400 border-gray-300/70 focus:bg-white"
@@ -1024,13 +1024,13 @@ function App() {
                   <button
                     type="submit"
                     disabled={!newMessage.trim() || sending}
-                    className={`px-5 py-2.5 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${
+                    className={`px-4 sm:px-5 py-2.5 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${
                       darkMode
                         ? "bg-zinc-800 hover:bg-zinc-700 disabled:bg-zinc-900 text-zinc-200 disabled:text-zinc-600"
                         : "bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400"
                     }`}
                   >
-                    {sending ? "Wysyłanie..." : "Send"}
+                    {sending ? "..." : "Send"}
                   </button>
                 </form>
               </>
