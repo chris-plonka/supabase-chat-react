@@ -1,7 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/chat/assets/:path*", "destination": "/assets/:path*" },
-    { "source": "/chat/:path*", "destination": "/index.html" },
-    { "source": "/(.*)", "destination": "/index.html" }
-  ]
-}
