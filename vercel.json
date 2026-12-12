@@ -9,11 +9,7 @@
       "destination": "/vite.svg"
     },
     {
-      "source": "/chat/(.*)",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/(.*)",
+      "source": "/((?!assets/|vite\\.svg).*)",
       "destination": "/index.html"
     }
   ]
