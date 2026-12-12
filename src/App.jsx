@@ -27,6 +27,11 @@ function App() {
   const inputRef = useRef(null)
   const mountedRef = useRef(true)
   const dropdownRef = useRef(null)
+  const selectedUserRef = useRef(null)
+
+  useEffect(() => {
+    selectedUserRef.current = selectedUser
+  }, [selectedUser])
 
   const currentUserEmail = session?.user?.email?.toLowerCase().trim() || ""
 
@@ -38,6 +43,35 @@ function App() {
   const roomId = getRoomId(currentUserEmail, selectedUser?.email)
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
+
+  // Otwieranie rozmowy z dopisaniem wpisu do historii przeglądarki (dla przycisku Wstecz)
+  const handleSelectUser = (user) => {
+    if (!selectedUserRef.current) {
+      window.history.pushState({ chatRoomOpen: true }, "")
+    }
+    setSelectedUser(user)
+  }
+
+  // Powrót z rozmowy do listy użytkowników (ekranowy przycisk Wróć)
+  const handleBackToUsers = () => {
+    if (window.history.state?.chatRoomOpen) {
+      window.history.back()
+    } else {
+      setSelectedUser(null)
+    }
+  }
+
+  // Nasłuchiwanie systemowego przycisku „Wstecz” na telefonie (zdarzenie popstate)
+  useEffect(() => {
+    const handlePopState = () => {
+      if (selectedUserRef.current) {
+        setSelectedUser(null)
+      }
+    }
+
+    window.addEventListener("popstate", handlePopState)
+    return () => window.removeEventListener("popstate", handlePopState)
+  }, [])
 
   // Oznaczenie pokoju jako przeczytany w tabeli chat_reads
   const markRoomAsRead = async (targetRoomId) => {
@@ -816,7 +850,7 @@ function App() {
                   return (
                     <button
                       key={user.email}
-                      onClick={() => setSelectedUser(user)}
+                      onClick={() => handleSelectUser(user)}
                       className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
                         isSelected
                           ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]"
@@ -896,7 +930,7 @@ function App() {
                     {/* Przycisk powrotu do listy użytkowników na ekranach mobilnych */}
                     <button
                       type="button"
-                      onClick={() => setSelectedUser(null)}
+                      onClick={handleBackToUsers}
                       aria-label="Powrót do listy użytkowników"
                       className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
                         darkMode
@@ -1042,4 +1076,4 @@ function App() {
   )
 }
 
-export default App;
+export default App
