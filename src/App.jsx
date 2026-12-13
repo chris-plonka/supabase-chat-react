@@ -14,10 +14,7 @@ function App() {
   // Stany dla paska nawigacji (identycznego jak w blogu)
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== "undefined") {
-      return (
-        localStorage.getItem("theme") === "dark" ||
-        document.documentElement.classList.contains("dark")
-      )
+      return localStorage.getItem("theme") === "dark" || document.documentElement.classList.contains("dark")
     }
     return false
   })
@@ -90,7 +87,7 @@ function App() {
         room_id: targetRoomId,
         last_read_at: new Date().toISOString(),
       },
-      { onConflict: "user_email,room_id" }
+      { onConflict: "user_email,room_id" },
     )
   }
 
@@ -171,20 +168,11 @@ function App() {
     }
 
     const fetchAllUnread = async () => {
-      const { data: reads } = await supabase
-        .from("chat_reads")
-        .select("room_id, last_read_at")
-        .eq("user_email", currentUserEmail)
+      const { data: reads } = await supabase.from("chat_reads").select("room_id, last_read_at").eq("user_email", currentUserEmail)
 
-      const readMap = new Map(
-        (reads || []).map((r) => [r.room_id, new Date(r.last_read_at).getTime()])
-      )
+      const readMap = new Map((reads || []).map((r) => [r.room_id, new Date(r.last_read_at).getTime()]))
 
-      const { data: msgs } = await supabase
-        .from("messages")
-        .select("room_id, created_at, user_name")
-        .ilike("room_id", `%${currentUserEmail}%`)
-        .neq("user_name", currentUserEmail)
+      const { data: msgs } = await supabase.from("messages").select("room_id, created_at, user_name").ilike("room_id", `%${currentUserEmail}%`).neq("user_name", currentUserEmail)
 
       if (!msgs) return
 
@@ -251,9 +239,7 @@ function App() {
         .flat()
         .filter((user) => user.email && user.email !== currentUserEmail)
 
-      const uniqueUsers = Array.from(
-        new Map(usersList.map((u) => [u.email, u])).values()
-      )
+      const uniqueUsers = Array.from(new Map(usersList.map((u) => [u.email, u])).values())
 
       setOnlineUsers(uniqueUsers)
     }
@@ -307,10 +293,7 @@ function App() {
         },
         (payload) => {
           const newMsg = payload.new
-          if (
-            newMsg.room_id?.includes(currentUserEmail) &&
-            newMsg.user_name !== currentUserEmail
-          ) {
+          if (newMsg.room_id?.includes(currentUserEmail) && newMsg.user_name !== currentUserEmail) {
             if (newMsg.room_id === roomId) {
               markRoomAsRead(roomId)
             } else {
@@ -320,7 +303,7 @@ function App() {
               }))
             }
           }
-        }
+        },
       )
       .subscribe()
 
@@ -341,11 +324,7 @@ function App() {
     markRoomAsRead(roomId)
 
     const fetchMessages = async () => {
-      const { data, error } = await supabase
-        .from("messages")
-        .select("*")
-        .eq("room_id", roomId)
-        .order("created_at", { ascending: true })
+      const { data, error } = await supabase.from("messages").select("*").eq("room_id", roomId).order("created_at", { ascending: true })
 
       if (!active) return
 
@@ -383,7 +362,7 @@ function App() {
               return timeA - timeB
             })
           })
-        }
+        },
       )
       .subscribe()
 
@@ -464,11 +443,7 @@ function App() {
     const date2 = new Date(iso2)
     if (Number.isNaN(date1.getTime()) || Number.isNaN(date2.getTime())) return false
 
-    return (
-      date1.getFullYear() === date2.getFullYear() &&
-      date1.getMonth() === date2.getMonth() &&
-      date1.getDate() === date2.getDate()
-    )
+    return date1.getFullYear() === date2.getFullYear() && date1.getMonth() === date2.getMonth() && date1.getDate() === date2.getDate()
   }
 
   const formatDayHeader = (isoString) => {
@@ -491,11 +466,7 @@ function App() {
       const cleanToken = token.replace(/[.,!?;:)"'\]]+$/, "")
       const trailingPunctuation = token.slice(cleanToken.length)
 
-      const isUrl =
-        /^https?:\/\/.+/i.test(cleanToken) ||
-        /^www\..+\..+/i.test(cleanToken) ||
-        /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) ||
-        /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
+      const isUrl = /^https?:\/\/.+/i.test(cleanToken) || /^www\..+\..+/i.test(cleanToken) || /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) || /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
 
       if (!isUrl) return <span key={index}>{token}</span>
 
@@ -503,12 +474,7 @@ function App() {
 
       return (
         <span key={index}>
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all"
-          >
+          <a href={href} target="_blank" rel="noopener noreferrer" className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all">
             {cleanToken}
           </a>
           {trailingPunctuation}
@@ -524,11 +490,7 @@ function App() {
     }
   }, [messages])
 
-  const myDisplayName =
-    session?.user?.user_metadata?.full_name ||
-    session?.user?.user_metadata?.name ||
-    session?.user?.email ||
-    ""
+  const myDisplayName = session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email || ""
   const myAvatar = session?.user?.user_metadata?.avatar_url || ""
   const myInitials = myDisplayName
     .split(/\s+/)
@@ -540,13 +502,7 @@ function App() {
 
   // Wspólny pasek nawigacji (bez przycisków <- Blog oraz Powrót na Blog)
   const renderNavbar = () => (
-    <header
-      className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${
-        darkMode
-          ? "bg-zinc-950/75 border-zinc-800 text-zinc-100"
-          : "bg-white/75 border-gray-200/80 text-gray-900"
-      }`}
-    >
+    <header className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${darkMode ? "bg-zinc-950/75 border-zinc-800 text-zinc-100" : "bg-white/75 border-gray-200/80 text-gray-900"}`}>
       <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
         <a href="/" className="text-lg font-bold tracking-tight">
           One Blog
@@ -554,58 +510,20 @@ function App() {
 
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Prześwitujący przycisk Chat (aktywny) z sumą nieprzeczytanych wiadomości */}
-          <a
-            href="/chat"
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl backdrop-blur-md border text-sm font-medium shadow-sm transition cursor-pointer ${
-              darkMode
-                ? "bg-white/10 hover:bg-white/20 border-white/20 text-white"
-                : "bg-white/40 hover:bg-white/60 border-gray-300/60 text-gray-900"
-            }`}
-          >
+          <a href="/chat" className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl backdrop-blur-md border text-sm font-medium shadow-sm transition cursor-pointer ${darkMode ? "bg-white/10 hover:bg-white/20 border-white/20 text-white" : "bg-white/40 hover:bg-white/60 border-gray-300/60 text-gray-900"}`}>
             <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
             Chat
-            {totalUnreadCount > 0 && (
-              <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
-                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
-              </span>
-            )}
+            {totalUnreadCount > 0 && <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">{totalUnreadCount > 99 ? "99+" : totalUnreadCount}</span>}
           </a>
 
           {/* ThemeToggle (Słońce / Księżyc) */}
-          <button
-            type="button"
-            onClick={() => setDarkMode((prev) => !prev)}
-            aria-label="Toggle theme"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition cursor-pointer ${
-              darkMode ? "hover:bg-zinc-800 text-zinc-100" : "hover:bg-gray-100 text-gray-900"
-            }`}
-          >
+          <button type="button" onClick={() => setDarkMode((prev) => !prev)} aria-label="Toggle theme" className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition cursor-pointer ${darkMode ? "hover:bg-zinc-800 text-zinc-100" : "hover:bg-gray-100 text-gray-900"}`}>
             {darkMode ? (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
               </svg>
             ) : (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="4" />
                 <path d="M12 2v2" />
                 <path d="M12 20v2" />
@@ -621,107 +539,37 @@ function App() {
 
           {/* Menu użytkownika */}
           {!session ? (
-            <button
-              type="button"
-              onClick={signIn}
-              className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition cursor-pointer ${
-                darkMode
-                  ? "bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
-                  : "bg-zinc-900 text-white hover:bg-zinc-800"
-              }`}
-            >
+            <button type="button" onClick={signIn} className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition cursor-pointer ${darkMode ? "bg-zinc-100 text-zinc-900 hover:bg-zinc-200" : "bg-zinc-900 text-white hover:bg-zinc-800"}`}>
               Log in
             </button>
           ) : (
             <div className="relative" ref={dropdownRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                className="rounded-full outline-none focus:outline-none cursor-pointer flex items-center"
-              >
-                {myAvatar ? (
-                  <img
-                    src={myAvatar}
-                    alt={myDisplayName}
-                    className="h-9 w-9 rounded-full object-cover border border-gray-300/50"
-                  />
-                ) : (
-                  <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold ${
-                      darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"
-                    }`}
-                  >
-                    {myInitials || "U"}
-                  </div>
-                )}
+              <button type="button" onClick={() => setMenuOpen((prev) => !prev)} className="rounded-full outline-none focus:outline-none cursor-pointer flex items-center">
+                {myAvatar ? <img src={myAvatar} alt={myDisplayName} className="h-9 w-9 rounded-full object-cover border border-gray-300/50" /> : <div className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold ${darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"}`}>{myInitials || "U"}</div>}
               </button>
 
               {menuOpen && (
-                <div
-                  className={`absolute right-0 mt-2 w-56 rounded-md border p-1 shadow-lg z-50 ${
-                    darkMode
-                      ? "bg-zinc-900 border-zinc-800 text-zinc-100"
-                      : "bg-white border-gray-200 text-gray-900"
-                  }`}
-                >
-                  <a
-                    href={`/users/${session.user.id}`}
-                    className={`block rounded-sm px-2.5 py-2 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
+                <div className={`absolute right-0 mt-2 w-56 rounded-md border p-1 shadow-lg z-50 ${darkMode ? "bg-zinc-900 border-zinc-800 text-zinc-100" : "bg-white border-gray-200 text-gray-900"}`}>
+                  <a href={`/users/${session.user.id}`} className={`block rounded-sm px-2.5 py-2 text-sm transition ${darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"}`}>
                     <div className="font-medium truncate">{myDisplayName}</div>
-                    <div
-                      className={`text-xs truncate ${
-                        darkMode ? "text-zinc-400" : "text-gray-500"
-                      }`}
-                    >
-                      {currentUserEmail}
-                    </div>
+                    <div className={`text-xs truncate ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>{currentUserEmail}</div>
                   </a>
 
-                  <div
-                    className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`}
-                  />
+                  <div className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`} />
 
-                  <a
-                    href="/me/posts"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
+                  <a href="/me/posts" className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"}`}>
                     Posts
                   </a>
-                  <a
-                    href="/me/settings"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
+                  <a href="/me/settings" className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"}`}>
                     Settings
                   </a>
 
-                  <div
-                    className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`}
-                  />
+                  <div className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`} />
 
-                  <a
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href="mailto:info@krzysztofplonka.pl?subject=Bug%20Report%20for%20Threads%20Application"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
+                  <a target="_blank" rel="noopener noreferrer" href="mailto:info@krzysztofplonka.pl?subject=Bug%20Report%20for%20Threads%20Application" className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"}`}>
                     Report a bug
                   </a>
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className={`w-full text-left rounded-sm px-2.5 py-1.5 text-sm transition cursor-pointer ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
+                  <button type="button" onClick={signOut} className={`w-full text-left rounded-sm px-2.5 py-1.5 text-sm transition cursor-pointer ${darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"}`}>
                     Log out
                   </button>
                 </div>
@@ -735,11 +583,7 @@ function App() {
 
   if (authLoading) {
     return (
-      <div
-        className={`w-full min-h-screen pt-[60px] flex justify-center items-center font-sans ${
-          darkMode ? "bg-zinc-950 text-zinc-400" : "bg-[#f2f2f7] text-gray-500"
-        }`}
-      >
+      <div className={`w-full min-h-screen pt-[60px] flex justify-center items-center font-sans ${darkMode ? "bg-zinc-950 text-zinc-400" : "bg-[#f2f2f7] text-gray-500"}`}>
         {renderNavbar()}
         <p className="text-sm">Ładowanie czatu...</p>
       </div>
@@ -748,36 +592,13 @@ function App() {
 
   if (!session) {
     return (
-      <div
-        className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-4 font-sans ${
-          darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
-        }`}
-      >
+      <div className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-4 font-sans ${darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"}`}>
         {renderNavbar()}
-        <div
-          className={`p-8 rounded-none shadow-lg border text-center max-w-sm w-full ${
-            darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-          }`}
-        >
-          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">
-            💬
-          </div>
+        <div className={`p-8 rounded-none shadow-lg border text-center max-w-sm w-full ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"}`}>
+          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">💬</div>
           <h1 className="text-xl font-bold mb-2">iChat</h1>
-          <p
-            className={`text-sm mb-6 ${
-              darkMode ? "text-zinc-400" : "text-gray-500"
-            }`}
-          >
-            Zaloguj się przez konto bloga, aby dołączyć do rozmowy w czasie rzeczywistym
-          </p>
-          <button
-            onClick={signIn}
-            className={`w-full py-3 px-4 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer ${
-              darkMode
-                ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100"
-                : "bg-gray-200 hover:bg-gray-300 text-gray-700"
-            }`}
-          >
+          <p className={`text-sm mb-6 ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>Zaloguj się przez konto bloga, aby dołączyć do rozmowy w czasie rzeczywistym</p>
+          <button onClick={signIn} className={`w-full py-3 px-4 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer ${darkMode ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100" : "bg-gray-200 hover:bg-gray-300 text-gray-700"}`}>
             Log in
           </button>
         </div>
@@ -786,26 +607,12 @@ function App() {
   }
 
   return (
-    <div
-      className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${
-        darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
-      }`}
-    >
+    <div className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"}`}>
       {renderNavbar()}
 
-      <div
-        className={`border-0 sm:border max-w-[1200px] w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
-          darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"
-        }`}
-      >
+      <div className={`border-0 sm:border max-w-[1200px] w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"}`}>
         {/* Pasek statusu czatu (na telefonie widoczny tylko na liście użytkowników) */}
-        <div
-          className={`${
-            selectedUser ? "hidden md:flex" : "flex"
-          } px-4 sm:px-6 py-3 border-b justify-between items-center shrink-0 ${
-            darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-          }`}
-        >
+        <div className={`${selectedUser ? "hidden md:flex" : "flex"} px-4 sm:px-6 py-3 border-b justify-between items-center shrink-0 ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"}`}>
           <div>
             <p className="font-semibold text-sm">{myDisplayName}</p>
             <p className={`text-xs ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
@@ -817,42 +624,14 @@ function App() {
         {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
         <div className="flex flex-1 min-h-0">
           {/* LEWY PANEL: Lista zalogowanych użytkowników (na telefonie 100% ekranu, znika po wybraniu rozmówcy) */}
-          <aside
-            className={`${
-              selectedUser ? "hidden md:flex" : "flex"
-            } w-full md:w-80 md:border-r flex-col shrink-0 ${
-              darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-            }`}
-          >
-            <div
-              className={`px-4 py-3 border-b ${
-                darkMode
-                  ? "bg-zinc-950/50 border-zinc-800"
-                  : "bg-[#f9f9fb] border-gray-200"
-              }`}
-            >
-              <p
-                className={`text-xs font-semibold uppercase tracking-wider ${
-                  darkMode ? "text-zinc-400" : "text-gray-500"
-                }`}
-              >
-                Zalogowani użytkownicy
-              </p>
+          <aside className={`${selectedUser ? "hidden md:flex" : "flex"} w-full md:w-80 md:border-r flex-col shrink-0 ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"}`}>
+            <div className={`px-4 py-3 border-b ${darkMode ? "bg-zinc-950/50 border-zinc-800" : "bg-[#f9f9fb] border-gray-200"}`}>
+              <p className={`text-xs font-semibold uppercase tracking-wider ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>Zalogowani użytkownicy</p>
             </div>
 
-            <div
-              className={`flex-1 overflow-y-auto divide-y ${
-                darkMode ? "divide-zinc-800" : "divide-gray-100"
-              }`}
-            >
+            <div className={`flex-1 overflow-y-auto divide-y ${darkMode ? "divide-zinc-800" : "divide-gray-100"}`}>
               {onlineUsers.length === 0 ? (
-                <p
-                  className={`p-4 text-xs text-center ${
-                    darkMode ? "text-zinc-500" : "text-gray-400"
-                  }`}
-                >
-                  Brak innych zalogowanych użytkowników online.
-                </p>
+                <p className={`p-4 text-xs text-center ${darkMode ? "text-zinc-500" : "text-gray-400"}`}>Brak innych zalogowanych użytkowników online.</p>
               ) : (
                 onlineUsers.map((user) => {
                   const isSelected = selectedUser?.email === user.email
@@ -868,52 +647,18 @@ function App() {
                     .toUpperCase()
 
                   return (
-                    <button
-                      key={user.email}
-                      onClick={() => handleSelectUser(user)}
-                      className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
-                        isSelected
-                          ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]"
-                          : darkMode
-                          ? "hover:bg-zinc-800/60"
-                          : "hover:bg-[#f9f9fb]"
-                      }`}
-                    >
+                    <button key={user.email} onClick={() => handleSelectUser(user)} className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${isSelected ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]" : darkMode ? "hover:bg-zinc-800/60" : "hover:bg-[#f9f9fb]"}`}>
                       <div className="relative shrink-0">
-                        {user.avatar ? (
-                          <img
-                            src={user.avatar}
-                            alt={user.name}
-                            className="w-9 h-9 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">
-                            {userInitials}
-                          </div>
-                        )}
-                        <span
-                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 rounded-full ${
-                            darkMode ? "border-zinc-900" : "border-white"
-                          }`}
-                        ></span>
+                        {user.avatar ? <img src={user.avatar} alt={user.name} className="w-9 h-9 rounded-full object-cover" /> : <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">{userInitials}</div>}
+                        <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 rounded-full ${darkMode ? "border-zinc-900" : "border-white"}`}></span>
                       </div>
 
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold truncate">{user.name}</p>
-                        <p
-                          className={`text-xs truncate ${
-                            darkMode ? "text-zinc-400" : "text-gray-500"
-                          }`}
-                        >
-                          {user.email}
-                        </p>
+                        <p className={`text-xs truncate ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>{user.email}</p>
                       </div>
 
-                      {unread > 0 && (
-                        <span className="ml-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shrink-0">
-                          {unread > 99 ? "99+" : unread}
-                        </span>
-                      )}
+                      {unread > 0 && <span className="ml-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shrink-0">{unread > 99 ? "99+" : unread}</span>}
                     </button>
                   )
                 })
@@ -922,73 +667,34 @@ function App() {
           </aside>
 
           {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 (na telefonie pełny ekran po wybraniu użytkownika) */}
-          <main
-            className={`${
-              selectedUser ? "flex" : "hidden md:flex"
-            } flex-1 flex-col min-w-0 w-full ${
-              darkMode ? "bg-zinc-950/60" : "bg-[#f9f9fb]"
-            }`}
-          >
+          <main className={`${selectedUser ? "flex" : "hidden md:flex"} flex-1 flex-col min-w-0 w-full ${darkMode ? "bg-zinc-950/60" : "bg-[#f9f9fb]"}`}>
             {!selectedUser ? (
               <div className="flex-1 flex items-center justify-center p-6 text-center">
-                <p
-                  className={`text-sm ${
-                    darkMode ? "text-zinc-500" : "text-gray-400"
-                  }`}
-                >
-                  Wybierz użytkownika z listy po lewej stronie, aby rozpocząć prywatną rozmowę.
-                </p>
+                <p className={`text-sm ${darkMode ? "text-zinc-500" : "text-gray-400"}`}>Wybierz użytkownika z listy po lewej stronie, aby rozpocząć prywatną rozmowę.</p>
               </div>
             ) : (
               <>
-                <div
-                  className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${
-                    darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-                  }`}
-                >
+                <div className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"}`}>
                   <div className="flex items-center gap-2.5 min-w-0">
                     {/* Przycisk powrotu do listy użytkowników na ekranach mobilnych */}
-                    <button
-                      type="button"
-                      onClick={handleBackToUsers}
-                      aria-label="Powrót do listy użytkowników"
-                      className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
-                        darkMode
-                          ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100"
-                          : "bg-gray-100 hover:bg-gray-200 text-gray-800"
-                      }`}
-                    >
-                      ← Wróć
+                    <button type="button" onClick={handleBackToUsers} aria-label="Powrót do listy użytkowników" className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${darkMode ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100" : "bg-gray-100 hover:bg-gray-200 text-gray-800"}`}>
+                      ← Back
                     </button>
 
                     <span className="w-2 h-2 rounded-full bg-green-500 shrink-0"></span>
-                    <span className="text-sm font-semibold truncate">
-                      {selectedUser.name}
-                    </span>
+                    <span className="text-sm font-semibold truncate">{selectedUser.name}</span>
                   </div>
                 </div>
 
-                <div
-                  ref={chatContainerRef}
-                  className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
-                >
+                <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
                   {messages.length === 0 ? (
-                    <p
-                      className={`text-center text-xs my-4 ${
-                        darkMode ? "text-zinc-500" : "text-gray-400"
-                      }`}
-                    >
-                      Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!
-                    </p>
+                    <p className={`text-center text-xs my-4 ${darkMode ? "text-zinc-500" : "text-gray-400"}`}>Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!</p>
                   ) : (
                     messages.map((msg, index) => {
                       const previousMessage = index > 0 ? messages[index - 1] : null
                       const messageTime = msg.created_at || msg.timestamp
-                      const previousTime = previousMessage
-                        ? previousMessage.created_at || previousMessage.timestamp
-                        : null
-                      const showDayDivider =
-                        !previousMessage || !isSameCalendarDay(previousTime, messageTime)
+                      const previousTime = previousMessage ? previousMessage.created_at || previousMessage.timestamp : null
+                      const showDayDivider = !previousMessage || !isSameCalendarDay(previousTime, messageTime)
                       const displayName = msg.full_name || msg.user_name || "Użytkownik"
                       const avatar = msg.avatar || ""
                       const initials = displayName
@@ -1003,51 +709,19 @@ function App() {
                         <div key={msg.id || index} className="w-full flex flex-col">
                           {showDayDivider && (
                             <div className="my-3 text-center">
-                              <span
-                                className={`px-3 py-1 text-xs rounded-full ${
-                                  darkMode
-                                    ? "text-zinc-300 bg-zinc-800"
-                                    : "text-gray-500 bg-gray-200/70"
-                                }`}
-                              >
-                                {formatDayHeader(messageTime)}
-                              </span>
+                              <span className={`px-3 py-1 text-xs rounded-full ${darkMode ? "text-zinc-300 bg-zinc-800" : "text-gray-500 bg-gray-200/70"}`}>{formatDayHeader(messageTime)}</span>
                             </div>
                           )}
 
                           <div className="flex items-start gap-3">
-                            {avatar ? (
-                              <img
-                                src={avatar}
-                                alt={displayName}
-                                className="w-9 h-9 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                {initials || "U"}
-                              </div>
-                            )}
+                            {avatar ? <img src={avatar} alt={displayName} className="w-9 h-9 rounded-full object-cover shrink-0" /> : <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">{initials || "U"}</div>}
 
                             <div className="flex-1 min-w-0">
                               <div className="flex justify-between items-baseline gap-2">
-                                <span className="font-semibold text-sm">
-                                  {displayName}
-                                </span>
-                                <span
-                                  className={`text-xs shrink-0 ${
-                                    darkMode ? "text-zinc-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {formatFullDateTime24(messageTime)}
-                                </span>
+                                <span className="font-semibold text-sm">{displayName}</span>
+                                <span className={`text-xs shrink-0 ${darkMode ? "text-zinc-500" : "text-gray-400"}`}>{formatFullDateTime24(messageTime)}</span>
                               </div>
-                              <p
-                                className={`text-sm mt-1 break-words ${
-                                  darkMode ? "text-zinc-200" : "text-gray-800"
-                                }`}
-                              >
-                                {renderMessageWithLinks(msg.message)}
-                              </p>
+                              <p className={`text-sm mt-1 break-words ${darkMode ? "text-zinc-200" : "text-gray-800"}`}>{renderMessageWithLinks(msg.message)}</p>
                             </div>
                           </div>
                         </div>
@@ -1056,34 +730,9 @@ function App() {
                   )}
                 </div>
 
-                <form
-                  onSubmit={sendMessage}
-                  className={`p-3 sm:p-4 border-t flex gap-2 shrink-0 ${
-                    darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-                  }`}
-                >
-                  <input
-                    ref={inputRef}
-                    autoFocus
-                    value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
-                    type="text"
-                    placeholder={`Napisz wiadomość do ${selectedUser.name}...`}
-                    className={`flex-1 py-2.5 px-3.5 sm:px-4 text-[15px] rounded-none border focus:outline-none focus:border-[#007aff] transition ${
-                      darkMode
-                        ? "bg-zinc-800 text-zinc-100 placeholder-zinc-500 border-zinc-700 focus:bg-zinc-900"
-                        : "bg-[#f2f2f7] text-gray-900 placeholder-gray-400 border-gray-300/70 focus:bg-white"
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newMessage.trim() || sending}
-                    className={`px-4 sm:px-5 py-2.5 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${
-                      darkMode
-                        ? "bg-zinc-800 hover:bg-zinc-700 disabled:bg-zinc-900 text-zinc-200 disabled:text-zinc-600"
-                        : "bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400"
-                    }`}
-                  >
+                <form onSubmit={sendMessage} className={`p-3 sm:p-4 border-t flex gap-2 shrink-0 ${darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"}`}>
+                  <input ref={inputRef} autoFocus value={newMessage} onChange={(e) => setNewMessage(e.target.value)} type="text" placeholder={`Napisz wiadomość do ${selectedUser.name}...`} className={`flex-1 py-2.5 px-3.5 sm:px-4 text-[15px] rounded-none border focus:outline-none focus:border-[#007aff] transition ${darkMode ? "bg-zinc-800 text-zinc-100 placeholder-zinc-500 border-zinc-700 focus:bg-zinc-900" : "bg-[#f2f2f7] text-gray-900 placeholder-gray-400 border-gray-300/70 focus:bg-white"}`} />
+                  <button type="submit" disabled={!newMessage.trim() || sending} className={`px-4 sm:px-5 py-2.5 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${darkMode ? "bg-zinc-800 hover:bg-zinc-700 disabled:bg-zinc-900 text-zinc-200 disabled:text-zinc-600" : "bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400"}`}>
                     {sending ? "..." : "Send"}
                   </button>
                 </form>
