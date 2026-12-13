@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { supabase } from "../supbaseClient"
 
 // Pobiera obrazek w tle i zapisuje go w localStorage jako Base64, aby nigdy nie migał przy przeładowaniu
@@ -92,6 +92,9 @@ function App() {
       return []
     }
   })
+
+  // Nadawcy nieprzeczytanych wiadomości, którzy są obecnie offline (pozostają na liście z szarą kropką)
+  const [offlineUnreadSenders, setOfflineUnreadSenders] = useState({})
   const [selectedUser, setSelectedUser] = useState(null)
   const [unreadByRoom, setUnreadByRoom] = useState({})
   const [sending, setSending] = useState(false)
@@ -138,8 +141,8 @@ function App() {
     document.head.appendChild(newLink)
   }, [])
 
-  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads
-  const markRoomAsRead = async (targetRoomId) => {
+  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads i usunięcie nadawcy z listy offline po odczytaniu
+  const markRoomAsRead = async (targetRoomId, partnerEmail = null) => {
     if (!currentUserEmail || !targetRoomId) return
 
     setUnreadByRoom((prev) => {
@@ -148,6 +151,16 @@ function App() {
       delete updated[targetRoomId]
       return updated
     })
+
+    if (partnerEmail) {
+      const normalizedPartner = partnerEmail.toLowerCase().trim()
+      setOfflineUnreadSenders((prev) => {
+        if (!prev[normalizedPartner]) return prev
+        const updated = { ...prev }
+        delete updated[normalizedPartner]
+        return updated
+      })
+    }
 
     await supabase.from("chat_reads").upsert(
       {
@@ -240,7 +253,6 @@ function App() {
 
             const hasBase64Cached = Boolean(existing?.avatar && existing.avatar.startsWith("data:"))
 
-            // Jeśli dane oraz Base64 w pamięci są już aktualne – nie przerywamy ani nie rerenderujemy
             if (
               existing &&
               existing.email === normalizedEmail &&
@@ -311,10 +323,11 @@ function App() {
     }
   }, [])
 
-  // Pobranie początkowych nieprzeczytanych wiadomości dla wszystkich pokoi
+  // Pobranie początkowych nieprzeczytanych wiadomości oraz danych nadawców offline (z bazy messages)
   useEffect(() => {
     if (!currentUserEmail) {
       setUnreadByRoom({})
+      setOfflineUnreadSenders({})
       return
     }
 
@@ -330,22 +343,37 @@ function App() {
 
       const { data: msgs } = await supabase
         .from("messages")
-        .select("room_id, created_at, user_name")
+        .select("room_id, created_at, user_name, full_name, avatar")
         .ilike("room_id", `%${currentUserEmail}%`)
         .neq("user_name", currentUserEmail)
+        .order("created_at", { ascending: true })
 
       if (!msgs) return
 
       const counts = {}
+      const sendersMap = {}
+
       msgs.forEach((msg) => {
         const lastRead = readMap.get(msg.room_id) || 0
         const msgTime = new Date(msg.created_at).getTime()
         if (msgTime > lastRead) {
           counts[msg.room_id] = (counts[msg.room_id] || 0) + 1
+
+          const senderEmail = (msg.user_name || "").toLowerCase().trim()
+          if (senderEmail && senderEmail !== currentUserEmail) {
+            sendersMap[senderEmail] = {
+              id: senderEmail,
+              email: senderEmail,
+              name: msg.full_name || senderEmail,
+              avatar: msg.avatar || "",
+              source: "offline",
+            }
+          }
         }
       })
 
       setUnreadByRoom(counts)
+      setOfflineUnreadSenders(sendersMap)
     }
 
     fetchAllUnread()
@@ -456,7 +484,7 @@ function App() {
     }
   }, [session?.user, currentUserEmail])
 
-  // Globalne nasłuchiwanie nowych wiadomości do aktualizacji liczników dla innych rozmówców
+  // Globalne nasłuchiwanie nowych wiadomości do aktualizacji liczników i zapisu nadawcy (gdy wyjdzie z czatu przed odczytaniem)
   useEffect(() => {
     if (!currentUserEmail) return undefined
 
@@ -471,16 +499,30 @@ function App() {
         },
         (payload) => {
           const newMsg = payload.new
+          const senderEmail = (newMsg.user_name || "").toLowerCase().trim()
+
           if (
             newMsg.room_id?.includes(currentUserEmail) &&
-            newMsg.user_name !== currentUserEmail
+            senderEmail &&
+            senderEmail !== currentUserEmail
           ) {
             if (newMsg.room_id === roomId) {
-              markRoomAsRead(roomId)
+              markRoomAsRead(roomId, senderEmail)
             } else {
               setUnreadByRoom((prev) => ({
                 ...prev,
                 [newMsg.room_id]: (prev[newMsg.room_id] || 0) + 1,
+              }))
+
+              setOfflineUnreadSenders((prev) => ({
+                ...prev,
+                [senderEmail]: {
+                  id: senderEmail,
+                  email: senderEmail,
+                  name: newMsg.full_name || senderEmail,
+                  avatar: newMsg.avatar || prev[senderEmail]?.avatar || "",
+                  source: "offline",
+                },
               }))
             }
           }
@@ -502,7 +544,7 @@ function App() {
 
     let active = true
 
-    markRoomAsRead(roomId)
+    markRoomAsRead(roomId, selectedUser?.email)
 
     const fetchMessages = async () => {
       const { data, error } = await supabase
@@ -555,7 +597,7 @@ function App() {
       active = false
       supabase.removeChannel(privateRoom)
     }
-  }, [session?.user?.id, roomId])
+  }, [session?.user?.id, roomId, selectedUser?.email])
 
   // 4. Wysyłanie wiadomości do Supabase
   const sendMessage = async (event) => {
@@ -606,7 +648,7 @@ function App() {
       }
 
       if (data) {
-        markRoomAsRead(roomId)
+        markRoomAsRead(roomId, selectedUser?.email)
         setMessages((previousMessages) => {
           if (previousMessages.some((message) => message.id === data.id)) {
             return previousMessages
@@ -619,6 +661,43 @@ function App() {
       inputRef.current?.focus()
     }
   }
+
+  // Połączona lista kontaktów: najpierw użytkownicy online, a poniżej nadawcy nieprzeczytanych wiadomości (offline z szarą kropką)
+  const displayedUsers = useMemo(() => {
+    const mergedMap = new Map()
+
+    onlineUsers.forEach((u) => {
+      const email = u.email.toLowerCase().trim()
+      mergedMap.set(email, { ...u, email, isOnline: true })
+    })
+
+    Object.values(offlineUnreadSenders).forEach((sender) => {
+      const email = sender.email.toLowerCase().trim()
+      const targetRoomId = getRoomId(currentUserEmail, email)
+      const hasUnread = targetRoomId && (unreadByRoom[targetRoomId] || 0) > 0
+
+      if (!mergedMap.has(email) && hasUnread) {
+        mergedMap.set(email, { ...sender, email, isOnline: false })
+      }
+    })
+
+    // Jeśli aktualnie otwarta rozmowa jest z użytkownikiem offline, utrzymujemy go na liście do momentu jej zamknięcia
+    if (selectedUser?.email) {
+      const selectedEmail = selectedUser.email.toLowerCase().trim()
+      if (!mergedMap.has(selectedEmail)) {
+        mergedMap.set(selectedEmail, { ...selectedUser, email: selectedEmail, isOnline: false })
+      }
+    }
+
+    return Array.from(mergedMap.values())
+  }, [onlineUsers, offlineUnreadSenders, unreadByRoom, currentUserEmail, selectedUser])
+
+  // Sprawdzenie, czy aktualny rozmówca w prawym panelu jest obecnie online
+  const isSelectedUserOnline = useMemo(() => {
+    if (!selectedUser?.email) return false
+    const selectedEmail = selectedUser.email.toLowerCase().trim()
+    return onlineUsers.some((u) => u.email.toLowerCase().trim() === selectedEmail)
+  }, [onlineUsers, selectedUser])
 
   const formatFullDateTime24 = (isoString) => {
     if (!isoString) return ""
@@ -979,7 +1058,7 @@ function App() {
 
         {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
         <div className="flex flex-1 min-h-0">
-          {/* LEWY PANEL: Lista zalogowanych użytkowników */}
+          {/* LEWY PANEL: Lista użytkowników online oraz offline z nieprzeczytanymi wiadomościami */}
           <aside
             className={`${
               selectedUser ? "hidden md:flex" : "flex"
@@ -999,7 +1078,7 @@ function App() {
                   darkMode ? "text-zinc-400" : "text-gray-500"
                 }`}
               >
-                Zalogowani użytkownicy
+                Rozmowy i użytkownicy
               </p>
             </div>
 
@@ -1008,19 +1087,32 @@ function App() {
                 darkMode ? "divide-zinc-800" : "divide-gray-100"
               }`}
             >
-              {onlineUsers.length === 0 ? (
+              {displayedUsers.length === 0 ? (
                 <p
                   className={`p-4 text-xs text-center ${
                     darkMode ? "text-zinc-500" : "text-gray-400"
                   }`}
                 >
-                  Brak innych zalogowanych użytkowników online.
+                  Brak zalogowanych użytkowników online ani nieprzeczytanych wiadomości.
                 </p>
               ) : (
-                onlineUsers.map((user) => {
+                displayedUsers.map((user) => {
                   const isSelected = selectedUser?.email === user.email
                   const targetRoomId = getRoomId(currentUserEmail, user.email)
                   const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
+
+                  // Kolor kropki statusu: zielony w czacie, pomarańczowy na blogu, szary gdy offline (z nieprzeczytanymi)
+                  let dotColorClass = "bg-gray-400"
+                  let statusTitle = "Offline (nieprzeczytane wiadomości)"
+                  if (user.isOnline) {
+                    if (user.source === "chat") {
+                      dotColorClass = "bg-green-500"
+                      statusTitle = "Online w czacie"
+                    } else {
+                      dotColorClass = "bg-amber-400"
+                      statusTitle = "Online na blogu"
+                    }
+                  }
 
                   return (
                     <button
@@ -1041,10 +1133,10 @@ function App() {
                           sizeClass="w-10 h-10 md:w-9 md:h-9"
                         />
                         <span
-                          title={user.source === "chat" ? "W czacie" : "Na blogu"}
+                          title={statusTitle}
                           className={`absolute bottom-0 right-0 w-2.5 h-2.5 border-2 rounded-full ${
                             darkMode ? "border-zinc-900" : "border-white"
-                          } ${user.source === "chat" ? "bg-green-500" : "bg-amber-400"}`}
+                          } ${dotColorClass}`}
                         ></span>
                       </div>
 
@@ -1055,7 +1147,7 @@ function App() {
                             darkMode ? "text-zinc-400" : "text-gray-500"
                           }`}
                         >
-                          {user.email}
+                          {user.isOnline ? user.email : "Offline • kliknij, aby odczytać"}
                         </p>
                       </div>
 
@@ -1111,10 +1203,23 @@ function App() {
                       ← Wróć
                     </button>
 
-                    <span className="w-2 h-2 rounded-full bg-green-500 shrink-0"></span>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isSelectedUserOnline ? "bg-green-500" : "bg-gray-400"
+                      }`}
+                    ></span>
                     <span className="text-sm font-semibold truncate">
                       {selectedUser.name}
                     </span>
+                    {!isSelectedUserOnline && (
+                      <span
+                        className={`text-xs shrink-0 ${
+                          darkMode ? "text-zinc-400" : "text-gray-500"
+                        }`}
+                      >
+                        (Offline)
+                      </span>
+                    )}
                   </div>
                 </div>
 
