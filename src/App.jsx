@@ -42,13 +42,19 @@ function App() {
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
 
   useEffect(() => {
-    const link = document.querySelector("link[rel~='icon']")
-    if (link) {
-      // Usuwamy atrybut type, aby przeglądarka sama rozpoznała format pliku (SVG lub PNG)
-      link.removeAttribute("type")
-      link.href = `/vite.svg?v=${Date.now()}`
-    }
-  }, []);
+    // 1. Usuwamy wszystkie istniejące tagi favicon ze strony
+    const existingLinks = document.querySelectorAll("link[rel*='icon']")
+    existingLinks.forEach((el) => el.remove())
+
+    // 2. Tworzymy zupełnie nowy element <link>
+    const newLink = document.createElement("link")
+    newLink.rel = "shortcut icon"
+    newLink.type = "image/x-icon"
+    newLink.href = `/favicon.ico?v=${Date.now()}`
+
+    // 3. Dodajemy go na nowo do sekcji <head>
+    document.head.appendChild(newLink)
+  }, [])
 
   // Otwieranie rozmowy z dopisaniem wpisu do historii przeglądarki (dla przycisku Wstecz)
   const handleSelectUser = (user) => {
