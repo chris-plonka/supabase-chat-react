@@ -1,12 +1,82 @@
 import { useEffect, useRef, useState } from "react"
 import { supabase } from "../supbaseClient"
 
+// Pomocniczy komponent avatara z ochroną przed blokadą Google (403/429) i fallbackiem na inicjały
+function UserAvatar({ src, name, sizeClass = "w-9 h-9", textClass = "text-xs", bgClass = "bg-[#007aff] text-white" }) {
+  const [imgError, setImgError] = useState(false)
+
+  useEffect(() => {
+    setImgError(false)
+  }, [src])
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={name || "Avatar"}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={`${sizeClass} rounded-full object-cover shrink-0`}
+      />
+    )
+  }
+
+  const initials = (name || "U")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase()
+
+  return (
+    <div className={`${sizeClass} rounded-full ${bgClass} flex items-center justify-center ${textClass} font-bold shrink-0`}>
+      {initials || "U"}
+    </div>
+  )
+}
+
 function App() {
-  const [session, setSession] = useState(null)
-  const [authLoading, setAuthLoading] = useState(true)
+  // 1. Natychmiastowy odczyt zalogowanego użytkownika z localStorage (0 ms opóźnienia przy przejściu z bloga)
+  const [session, setSession] = useState(() => {
+    if (typeof window === "undefined") return null
+    try {
+      const cached = localStorage.getItem("kp_chat_user")
+      if (!cached) return null
+      const parsed = JSON.parse(cached)
+      if (!parsed?.email) return null
+
+      return {
+        user: {
+          id: parsed.id || parsed.email,
+          email: parsed.email,
+          user_metadata: {
+            full_name: parsed.name || parsed.email,
+            name: parsed.name || parsed.email,
+            avatar_url: parsed.avatar || "",
+          },
+        },
+      }
+    } catch {
+      return null
+    }
+  })
+
+  const [authLoading, setAuthLoading] = useState(() => !session)
   const [messages, setMessages] = useState([])
   const [newMessage, setNewMessage] = useState("")
-  const [onlineUsers, setOnlineUsers] = useState([])
+
+  // 2. Natychmiastowy odczyt listy użytkowników online z localStorage
+  const [onlineUsers, setOnlineUsers] = useState(() => {
+    if (typeof window === "undefined") return []
+    try {
+      const cached = localStorage.getItem("kp_online_users")
+      return cached ? JSON.parse(cached) : []
+    } catch {
+      return []
+    }
+  })
+
   const [selectedUser, setSelectedUser] = useState(null)
   const [unreadByRoom, setUnreadByRoom] = useState({})
   const [sending, setSending] = useState(false)
@@ -41,18 +111,16 @@ function App() {
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
 
+  // 3. Wymuszenie odświeżenia ikony (favicon.ico) z pominięciem agresywnego cache przeglądarki
   useEffect(() => {
-    // 1. Usuwamy wszystkie istniejące tagi favicon ze strony
     const existingLinks = document.querySelectorAll("link[rel*='icon']")
     existingLinks.forEach((el) => el.remove())
 
-    // 2. Tworzymy zupełnie nowy element <link>
     const newLink = document.createElement("link")
     newLink.rel = "shortcut icon"
     newLink.type = "image/x-icon"
     newLink.href = `/favicon.ico?v=${Date.now()}`
 
-    // 3. Dodajemy go na nowo do sekcji <head>
     document.head.appendChild(newLink)
   }, [])
 
@@ -129,7 +197,7 @@ function App() {
     return () => document.removeEventListener("mousedown", handleClickOutside)
   }, [])
 
-  // 1. Logowanie: pobranie sesji bezpośrednio z NextAuth bloga (/api/auth/session)
+  // 4. Weryfikacja sesji NextAuth v4 w tle (/api/auth/session) oraz synchronizacja kp_chat_user
   useEffect(() => {
     mountedRef.current = true
 
@@ -143,14 +211,24 @@ function App() {
           const data = await response.json()
 
           if (mountedRef.current && data?.user?.email) {
+            const normalizedEmail = data.user.email.toLowerCase().trim()
+            const freshCache = {
+              id: data.user.id || normalizedEmail,
+              email: normalizedEmail,
+              name: data.user.name || normalizedEmail,
+              avatar: data.user.image || "",
+            }
+
+            localStorage.setItem("kp_chat_user", JSON.stringify(freshCache))
+
             setSession({
               user: {
-                id: data.user.id || data.user.email,
-                email: data.user.email,
+                id: freshCache.id,
+                email: freshCache.email,
                 user_metadata: {
-                  full_name: data.user.name || data.user.email,
-                  name: data.user.name || data.user.email,
-                  avatar_url: data.user.image || "",
+                  full_name: freshCache.name,
+                  name: freshCache.name,
+                  avatar_url: freshCache.avatar,
                 },
               },
             })
@@ -163,6 +241,7 @@ function App() {
       }
 
       if (mountedRef.current) {
+        localStorage.removeItem("kp_chat_user")
         setSession(null)
         setAuthLoading(false)
       }
@@ -217,13 +296,15 @@ function App() {
   }
 
   const signOut = () => {
+    localStorage.removeItem("kp_chat_user")
+    localStorage.removeItem("kp_online_users")
     setSelectedUser(null)
     window.location.href = "/api/auth/signout?callbackUrl=/"
   }
 
-  // 2. Globalny kanał obecności (lista zalogowanych użytkowników z buforem wygaszania 2.5s)
+  // 5. Globalny kanał obecności (identyczny klucz email, deduplikacja blog vs chat i buforowanie)
   useEffect(() => {
-    if (!session?.user) {
+    if (!session?.user || !currentUserEmail) {
       setOnlineUsers([])
       return undefined
     }
@@ -237,26 +318,28 @@ function App() {
       source: "chat",
     }
 
-    const chatPresenceKey = `${currentUserEmail}_chat`
     let leaveTimeout = null
 
     const lobbyChannel = supabase.channel("global_lobby", {
       config: {
         presence: {
-          key: chatPresenceKey,
+          key: currentUserEmail, // Identyczny klucz jak na blogu (bez _chat/_blog) dla płynnego przejęcia obecności
         },
       },
     })
 
     const applyPresenceState = () => {
       const presenceState = lobbyChannel.presenceState()
-      const usersList = Object.values(presenceState)
-        .flat()
-        .filter((user) => user.email && user.email !== currentUserEmail)
 
-      const uniqueUsers = Array.from(new Map(usersList.map((u) => [u.email, u])).values())
+      // Deduplikacja po kluczu/emailu z preferencją sesji z czatu (source === "chat")
+      const deduplicatedOthers = Object.values(presenceState)
+        .map((presences) => presences.find((p) => p.source === "chat") || presences[0])
+        .filter((user) => user?.email && user.email.toLowerCase().trim() !== currentUserEmail)
+
+      const uniqueUsers = Array.from(new Map(deduplicatedOthers.map((u) => [u.email.toLowerCase().trim(), u])).values())
 
       setOnlineUsers(uniqueUsers)
+      localStorage.setItem("kp_online_users", JSON.stringify(uniqueUsers))
     }
 
     const handleJoinOrSync = () => {
@@ -327,7 +410,7 @@ function App() {
     }
   }, [currentUserEmail, roomId])
 
-  // 3. Historia wiadomości oraz kanał Realtime dla wybranego pokoju 1-na-1
+  // 6. Historia wiadomości oraz kanał Realtime dla wybranego pokoju 1-na-1
   useEffect(() => {
     if (!session?.user?.id || !roomId) {
       setMessages([])
@@ -387,7 +470,7 @@ function App() {
     }
   }, [session?.user?.id, roomId])
 
-  // 4. Wysyłanie wiadomości do Supabase
+  // 7. Wysyłanie wiadomości do Supabase
   const sendMessage = async (event) => {
     event.preventDefault()
 
@@ -481,7 +564,11 @@ function App() {
       const cleanToken = token.replace(/[.,!?;:)"'\]]+$/, "")
       const trailingPunctuation = token.slice(cleanToken.length)
 
-      const isUrl = /^https?:\/\/.+/i.test(cleanToken) || /^www\..+\..+/i.test(cleanToken) || /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) || /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
+      const isUrl =
+        /^https?:\/\/.+/i.test(cleanToken) ||
+        /^www\..+\..+/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) ||
+        /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
 
       if (!isUrl) return <span key={index}>{token}</span>
 
@@ -507,15 +594,8 @@ function App() {
 
   const myDisplayName = session?.user?.user_metadata?.full_name || session?.user?.user_metadata?.name || session?.user?.email || ""
   const myAvatar = session?.user?.user_metadata?.avatar_url || ""
-  const myInitials = myDisplayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase()
 
-  // Wspólny pasek nawigacji (bez przycisków <- Blog oraz Powrót na Blog)
+  // Wspólny pasek nawigacji (identyczny z blogiem)
   const renderNavbar = () => (
     <header className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${darkMode ? "bg-zinc-950/75 border-zinc-800 text-zinc-100" : "bg-white/75 border-gray-200/80 text-gray-900"}`}>
       <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
@@ -560,7 +640,14 @@ function App() {
           ) : (
             <div className="relative" ref={dropdownRef}>
               <button type="button" onClick={() => setMenuOpen((prev) => !prev)} className="rounded-full outline-none focus:outline-none cursor-pointer flex items-center">
-                {myAvatar ? <img src={myAvatar} alt={myDisplayName} className="h-9 w-9 rounded-full object-cover border border-gray-300/50" /> : <div className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold ${darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"}`}>{myInitials || "U"}</div>}
+                <div className="rounded-full border border-gray-300/50 overflow-hidden">
+                  <UserAvatar
+                    src={myAvatar}
+                    name={myDisplayName}
+                    sizeClass="h-9 w-9"
+                    bgClass={darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"}
+                  />
+                </div>
               </button>
 
               {menuOpen && (
@@ -653,19 +740,14 @@ function App() {
                   const targetRoomId = getRoomId(currentUserEmail, user.email)
                   const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
 
-                  const userInitials = (user.name || "U")
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((part) => part[0])
-                    .join("")
-                    .toUpperCase()
-
                   return (
                     <button key={user.email} onClick={() => handleSelectUser(user)} className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${isSelected ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]" : darkMode ? "hover:bg-zinc-800/60" : "hover:bg-[#f9f9fb]"}`}>
                       <div className="relative shrink-0">
-                        {user.avatar ? <img src={user.avatar} alt={user.name} className="w-9 h-9 rounded-full object-cover" /> : <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">{userInitials}</div>}
-                        <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 rounded-full ${darkMode ? "border-zinc-900" : "border-white"}`}></span>
+                        <UserAvatar src={user.avatar} name={user.name} sizeClass="w-9 h-9" />
+                        <span
+                          title={user.source === "chat" ? "W czacie" : "Na blogu"}
+                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 border-2 rounded-full ${darkMode ? "border-zinc-900" : "border-white"} ${user.source === "chat" ? "bg-green-500" : "bg-amber-400"}`}
+                        ></span>
                       </div>
 
                       <div className="min-w-0 flex-1">
@@ -712,13 +794,6 @@ function App() {
                       const showDayDivider = !previousMessage || !isSameCalendarDay(previousTime, messageTime)
                       const displayName = msg.full_name || msg.user_name || "Użytkownik"
                       const avatar = msg.avatar || ""
-                      const initials = displayName
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .slice(0, 2)
-                        .map((part) => part[0])
-                        .join("")
-                        .toUpperCase()
 
                       return (
                         <div key={msg.id || index} className="w-full flex flex-col">
@@ -729,7 +804,7 @@ function App() {
                           )}
 
                           <div className="flex items-start gap-3">
-                            {avatar ? <img src={avatar} alt={displayName} className="w-9 h-9 rounded-full object-cover shrink-0" /> : <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">{initials || "U"}</div>}
+                            <UserAvatar src={avatar} name={displayName} sizeClass="w-9 h-9" />
 
                             <div className="flex-1 min-w-0">
                               <div className="flex justify-between items-baseline gap-2">
