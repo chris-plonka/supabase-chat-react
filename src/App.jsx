@@ -1,6 +1,59 @@
 import { useEffect, useRef, useState } from "react"
 import { supabase } from "../supbaseClient"
 
+// Pobiera obrazek w tle i zapisuje go w localStorage jako Base64, aby nigdy nie migał przy przeładowaniu
+async function cacheAvatarAsBase64(imageUrl) {
+  if (!imageUrl || imageUrl.startsWith("data:")) return imageUrl
+  try {
+    const res = await fetch(imageUrl, { referrerPolicy: "no-referrer" })
+    if (!res.ok) return imageUrl
+    const blob = await res.blob()
+    return await new Promise((resolve) => {
+      const reader = new FileReader()
+      reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : imageUrl)
+      reader.onerror = () => resolve(imageUrl)
+      reader.readAsDataURL(blob)
+    })
+  } catch {
+    return imageUrl
+  }
+}
+
+// Pomocniczy komponent avatara z ochroną przed blokadą Google (403/429) i fallbackiem na inicjały
+function UserAvatar({ src, name, sizeClass = "w-9 h-9", textClass = "text-xs", bgClass = "bg-[#007aff] text-white" }) {
+  const [imgError, setImgError] = useState(false)
+
+  useEffect(() => {
+    setImgError(false)
+  }, [src])
+
+  if (src && !imgError) {
+    return (
+      <img
+        src={src}
+        alt={name || "Avatar"}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={`${sizeClass} rounded-full object-cover shrink-0`}
+      />
+    )
+  }
+
+  const initials = (name || "U")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toUpperCase()
+
+  return (
+    <div className={`${sizeClass} rounded-full ${bgClass} flex items-center justify-center ${textClass} font-bold shrink-0`}>
+      {initials || "U"}
+    </div>
+  )
+}
+
 const readCachedSession = () => {
   if (typeof window === "undefined") return null
   try {
@@ -16,7 +69,7 @@ const readCachedSession = () => {
         user_metadata: {
           full_name: parsed.name || normalizedEmail,
           name: parsed.name || normalizedEmail,
-          avatar_url: parsed.avatar || "",
+          avatar_url: parsed.avatar || parsed.rawAvatarUrl || "",
         },
       },
     }
@@ -30,7 +83,15 @@ function App() {
   const [authLoading, setAuthLoading] = useState(() => !readCachedSession())
   const [messages, setMessages] = useState([])
   const [newMessage, setNewMessage] = useState("")
-  const [onlineUsers, setOnlineUsers] = useState([])
+  const [onlineUsers, setOnlineUsers] = useState(() => {
+    if (typeof window === "undefined") return []
+    try {
+      const cached = localStorage.getItem("kp_online_users")
+      return cached ? JSON.parse(cached) : []
+    } catch {
+      return []
+    }
+  })
   const [selectedUser, setSelectedUser] = useState(null)
   const [unreadByRoom, setUnreadByRoom] = useState({})
   const [sending, setSending] = useState(false)
@@ -63,6 +124,19 @@ function App() {
   const roomId = getRoomId(currentUserEmail, selectedUser?.email)
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
+
+  // Wymuszenie odświeżenia ikony (favicon.ico) z pominięciem agresywnej pamięci podręcznej przeglądarki
+  useEffect(() => {
+    const existingLinks = document.querySelectorAll("link[rel*='icon']")
+    existingLinks.forEach((el) => el.remove())
+
+    const newLink = document.createElement("link")
+    newLink.rel = "shortcut icon"
+    newLink.type = "image/x-icon"
+    newLink.href = `/favicon.ico?v=${Date.now()}`
+
+    document.head.appendChild(newLink)
+  }, [])
 
   // Oznaczenie pokoju jako przeczytany w tabeli chat_reads
   const markRoomAsRead = async (targetRoomId) => {
@@ -138,7 +212,7 @@ function App() {
     return () => window.removeEventListener("popstate", handlePopState)
   }, [])
 
-  // 1. Logowanie: weryfikacja sesji z NextAuth bloga (/api/auth/session) i synchronizacja kp_chat_user bez migania awatara
+  // 1. Logowanie: weryfikacja sesji z NextAuth bloga (/api/auth/session) z buforowaniem Base64 i blokadą migania awatara
   useEffect(() => {
     mountedRef.current = true
 
@@ -153,11 +227,42 @@ function App() {
 
           if (mountedRef.current && data?.user?.email) {
             const normalizedEmail = data.user.email.toLowerCase().trim()
+            const normalizedName = data.user.name || normalizedEmail
+            const rawAvatarUrl = data.user.image || ""
+
+            let existing = null
+            try {
+              const existingRaw = localStorage.getItem("kp_chat_user")
+              existing = existingRaw ? JSON.parse(existingRaw) : null
+            } catch {
+              existing = null
+            }
+
+            const hasBase64Cached = Boolean(existing?.avatar && existing.avatar.startsWith("data:"))
+
+            // Jeśli dane oraz Base64 w pamięci są już aktualne – nie przerywamy ani nie rerenderujemy
+            if (
+              existing &&
+              existing.email === normalizedEmail &&
+              existing.name === normalizedName &&
+              existing.rawAvatarUrl === rawAvatarUrl &&
+              (hasBase64Cached || !rawAvatarUrl)
+            ) {
+              setAuthLoading(false)
+              return
+            }
+
+            const cachedBase64 =
+              hasBase64Cached && existing?.rawAvatarUrl === rawAvatarUrl
+                ? existing.avatar
+                : await cacheAvatarAsBase64(rawAvatarUrl)
+
             const freshCache = {
               id: data.user.id || normalizedEmail,
               email: normalizedEmail,
-              name: data.user.name || normalizedEmail,
-              avatar: data.user.image || "",
+              name: normalizedName,
+              avatar: cachedBase64 || rawAvatarUrl,
+              rawAvatarUrl: rawAvatarUrl,
             }
 
             localStorage.setItem("kp_chat_user", JSON.stringify(freshCache))
@@ -172,17 +277,19 @@ function App() {
               },
             }
 
-            setSession((prev) => {
-              if (
-                prev?.user?.email === freshUser.email &&
-                prev?.user?.user_metadata?.avatar_url === freshUser.user_metadata.avatar_url &&
-                prev?.user?.user_metadata?.full_name === freshUser.user_metadata.full_name
-              ) {
-                return prev
-              }
-              return { user: freshUser }
-            })
-            setAuthLoading(false)
+            if (mountedRef.current) {
+              setSession((prev) => {
+                if (
+                  prev?.user?.email === freshUser.email &&
+                  prev?.user?.user_metadata?.avatar_url === freshUser.user_metadata.avatar_url &&
+                  prev?.user?.user_metadata?.full_name === freshUser.user_metadata.full_name
+                ) {
+                  return prev
+                }
+                return { user: freshUser }
+              })
+              setAuthLoading(false)
+            }
             return
           }
         }
@@ -257,14 +364,28 @@ function App() {
   const signOut = () => {
     setSelectedUser(null)
     localStorage.removeItem("kp_chat_user")
+    localStorage.removeItem("kp_online_users")
     window.location.href = "/api/auth/signout?callbackUrl=/"
   }
 
-  // 2. Globalny kanał obecności (lista zalogowanych użytkowników)
+  // 2. Globalny kanał obecności (lista zalogowanych użytkowników z deduplikacją blog vs chat i buforowaniem)
   useEffect(() => {
-    if (!session?.user) {
+    if (!session?.user || !currentUserEmail) {
       setOnlineUsers([])
       return undefined
+    }
+
+    let publicAvatarUrl = session.user.user_metadata?.avatar_url || ""
+    try {
+      const cachedRaw = localStorage.getItem("kp_chat_user")
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw)
+        if (parsed?.rawAvatarUrl) {
+          publicAvatarUrl = parsed.rawAvatarUrl
+        }
+      }
+    } catch {
+      // ignoruj błąd parsowania
     }
 
     const metadata = session.user.user_metadata || {}
@@ -272,8 +393,11 @@ function App() {
       id: session.user.id,
       email: currentUserEmail,
       name: metadata.full_name || metadata.name || currentUserEmail,
-      avatar: metadata.avatar_url || "",
+      avatar: publicAvatarUrl.startsWith("data:") ? "" : publicAvatarUrl,
+      source: "chat",
     }
+
+    let leaveTimeout = null
 
     const lobbyChannel = supabase.channel("global_lobby", {
       config: {
@@ -285,21 +409,38 @@ function App() {
 
     const updatePresence = () => {
       const presenceState = lobbyChannel.presenceState()
-      const usersList = Object.values(presenceState)
-        .flat()
-        .filter((user) => user.email && user.email !== currentUserEmail)
+
+      const deduplicatedOthers = Object.values(presenceState)
+        .map((presences) => presences.find((p) => p.source === "chat") || presences[0])
+        .filter((user) => user?.email && user.email.toLowerCase().trim() !== currentUserEmail)
 
       const uniqueUsers = Array.from(
-        new Map(usersList.map((u) => [u.email, u])).values()
+        new Map(deduplicatedOthers.map((u) => [u.email.toLowerCase().trim(), u])).values()
       )
 
       setOnlineUsers(uniqueUsers)
+      localStorage.setItem("kp_online_users", JSON.stringify(uniqueUsers))
+    }
+
+    const handleJoinOrSync = () => {
+      if (leaveTimeout) {
+        clearTimeout(leaveTimeout)
+        leaveTimeout = null
+      }
+      updatePresence()
+    }
+
+    const handleLeave = () => {
+      if (leaveTimeout) clearTimeout(leaveTimeout)
+      leaveTimeout = setTimeout(() => {
+        updatePresence()
+      }, 2500)
     }
 
     lobbyChannel
-      .on("presence", { event: "sync" }, updatePresence)
-      .on("presence", { event: "join" }, updatePresence)
-      .on("presence", { event: "leave" }, updatePresence)
+      .on("presence", { event: "sync" }, handleJoinOrSync)
+      .on("presence", { event: "join" }, handleJoinOrSync)
+      .on("presence", { event: "leave" }, handleLeave)
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           const { error } = await lobbyChannel.track(myProfile)
@@ -310,6 +451,7 @@ function App() {
       })
 
     return () => {
+      if (leaveTimeout) clearTimeout(leaveTimeout)
       supabase.removeChannel(lobbyChannel)
     }
   }, [session?.user, currentUserEmail])
@@ -426,6 +568,19 @@ function App() {
     const metadata = session.user.user_metadata || {}
     const fullName = metadata.full_name || metadata.name || session.user.email || "Użytkownik"
 
+    let publicAvatarUrl = metadata.avatar_url || ""
+    try {
+      const cachedRaw = localStorage.getItem("kp_chat_user")
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw)
+        if (parsed?.rawAvatarUrl) {
+          publicAvatarUrl = parsed.rawAvatarUrl
+        }
+      }
+    } catch {
+      // ignoruj błąd parsowania
+    }
+
     setSending(true)
     setNewMessage("")
 
@@ -438,7 +593,7 @@ function App() {
             message: textToSend,
             full_name: fullName,
             user_name: currentUserEmail,
-            avatar: metadata.avatar_url || "",
+            avatar: publicAvatarUrl.startsWith("data:") ? "" : publicAvatarUrl,
           },
         ])
         .select()
@@ -552,13 +707,6 @@ function App() {
     session?.user?.email ||
     ""
   const myAvatar = session?.user?.user_metadata?.avatar_url || ""
-  const myInitials = myDisplayName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase()
 
   // Wspólny pasek nawigacji (bez przycisków <- Blog oraz Powrót na Blog)
   const renderNavbar = () => (
@@ -661,22 +809,14 @@ function App() {
                 onClick={() => setMenuOpen((prev) => !prev)}
                 className="rounded-full outline-none focus:outline-none cursor-pointer flex items-center"
               >
-                {myAvatar ? (
-                  <img
+                <div className="rounded-full border border-gray-300/50 overflow-hidden">
+                  <UserAvatar
                     src={myAvatar}
-                    alt={myDisplayName}
-                    referrerPolicy="no-referrer"
-                    className="h-9 w-9 rounded-full object-cover border border-gray-300/50 shrink-0"
+                    name={myDisplayName}
+                    sizeClass="h-9 w-9"
+                    bgClass={darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"}
                   />
-                ) : (
-                  <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold shrink-0 ${
-                      darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"
-                    }`}
-                  >
-                    {myInitials || "U"}
-                  </div>
-                )}
+                </div>
               </button>
 
               {menuOpen && (
@@ -882,14 +1022,6 @@ function App() {
                   const targetRoomId = getRoomId(currentUserEmail, user.email)
                   const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
 
-                  const userInitials = (user.name || "U")
-                    .split(/\s+/)
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((part) => part[0])
-                    .join("")
-                    .toUpperCase()
-
                   return (
                     <button
                       key={user.email}
@@ -903,22 +1035,16 @@ function App() {
                       }`}
                     >
                       <div className="relative shrink-0">
-                        {user.avatar ? (
-                          <img
-                            src={user.avatar}
-                            alt={user.name}
-                            referrerPolicy="no-referrer"
-                            className="w-10 h-10 md:w-9 md:h-9 rounded-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-10 h-10 md:w-9 md:h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold">
-                            {userInitials}
-                          </div>
-                        )}
+                        <UserAvatar
+                          src={user.avatar}
+                          name={user.name}
+                          sizeClass="w-10 h-10 md:w-9 md:h-9"
+                        />
                         <span
-                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 bg-green-500 border-2 rounded-full ${
+                          title={user.source === "chat" ? "W czacie" : "Na blogu"}
+                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 border-2 rounded-full ${
                             darkMode ? "border-zinc-900" : "border-white"
-                          }`}
+                          } ${user.source === "chat" ? "bg-green-500" : "bg-amber-400"}`}
                         ></span>
                       </div>
 
@@ -1015,13 +1141,6 @@ function App() {
                         !previousMessage || !isSameCalendarDay(previousTime, messageTime)
                       const displayName = msg.full_name || msg.user_name || "Użytkownik"
                       const avatar = msg.avatar || ""
-                      const initials = displayName
-                        .split(/\s+/)
-                        .filter(Boolean)
-                        .slice(0, 2)
-                        .map((part) => part[0])
-                        .join("")
-                        .toUpperCase()
 
                       return (
                         <div key={msg.id || index} className="w-full flex flex-col">
@@ -1040,18 +1159,7 @@ function App() {
                           )}
 
                           <div className="flex items-start gap-3">
-                            {avatar ? (
-                              <img
-                                src={avatar}
-                                alt={displayName}
-                                referrerPolicy="no-referrer"
-                                className="w-9 h-9 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-full bg-[#007aff] text-white flex items-center justify-center text-xs font-bold shrink-0">
-                                {initials || "U"}
-                              </div>
-                            )}
+                            <UserAvatar src={avatar} name={displayName} sizeClass="w-9 h-9" />
 
                             <div className="flex-1 min-w-0">
                               <div className="flex justify-between items-baseline gap-2">
