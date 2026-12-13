@@ -41,6 +41,15 @@ function App() {
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
 
+  useEffect(() => {
+    const link = document.querySelector("link[rel~='icon']")
+    if (link) {
+      // Usuwamy atrybut type, aby przeglądarka sama rozpoznała format pliku (SVG lub PNG)
+      link.removeAttribute("type")
+      link.href = `/vite.svg?v=${Date.now()}`
+    }
+  }, []);
+
   // Otwieranie rozmowy z dopisaniem wpisu do historii przeglądarki (dla przycisku Wstecz)
   const handleSelectUser = (user) => {
     if (!selectedUserRef.current) {
