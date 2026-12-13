@@ -218,7 +218,7 @@ function App() {
     window.location.href = "/api/auth/signout?callbackUrl=/"
   }
 
-  // 2. Globalny kanał obecności (lista zalogowanych użytkowników)
+  // 2. Globalny kanał obecności (lista zalogowanych użytkowników z buforem wygaszania 2.5s)
   useEffect(() => {
     if (!session?.user) {
       setOnlineUsers([])
@@ -231,17 +231,21 @@ function App() {
       email: currentUserEmail,
       name: metadata.full_name || metadata.name || currentUserEmail,
       avatar: metadata.avatar_url || "",
+      source: "chat",
     }
+
+    const chatPresenceKey = `${currentUserEmail}_chat`
+    let leaveTimeout = null
 
     const lobbyChannel = supabase.channel("global_lobby", {
       config: {
         presence: {
-          key: currentUserEmail,
+          key: chatPresenceKey,
         },
       },
     })
 
-    const updatePresence = () => {
+    const applyPresenceState = () => {
       const presenceState = lobbyChannel.presenceState()
       const usersList = Object.values(presenceState)
         .flat()
@@ -254,10 +258,25 @@ function App() {
       setOnlineUsers(uniqueUsers)
     }
 
+    const handleJoinOrSync = () => {
+      if (leaveTimeout) {
+        clearTimeout(leaveTimeout)
+        leaveTimeout = null
+      }
+      applyPresenceState()
+    }
+
+    const handleLeave = () => {
+      if (leaveTimeout) clearTimeout(leaveTimeout)
+      leaveTimeout = setTimeout(() => {
+        applyPresenceState()
+      }, 2500)
+    }
+
     lobbyChannel
-      .on("presence", { event: "sync" }, updatePresence)
-      .on("presence", { event: "join" }, updatePresence)
-      .on("presence", { event: "leave" }, updatePresence)
+      .on("presence", { event: "sync" }, handleJoinOrSync)
+      .on("presence", { event: "join" }, handleJoinOrSync)
+      .on("presence", { event: "leave" }, handleLeave)
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
           const { error } = await lobbyChannel.track(myProfile)
@@ -268,6 +287,7 @@ function App() {
       })
 
     return () => {
+      if (leaveTimeout) clearTimeout(leaveTimeout)
       supabase.removeChannel(lobbyChannel)
     }
   }, [session?.user, currentUserEmail])
