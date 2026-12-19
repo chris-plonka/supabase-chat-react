@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createClient } from "@supabase/supabase-js"
 import { supabase } from "../supbaseClient"
+
+// Klient połączony z bazą danych BLOGA (tabela "User")
+const BLOG_SUPABASE_URL =
+  import.meta.env?.VITE_BLOG_SUPABASE_URL || "https://lngupnuohjcuwxjfebqd.supabase.co"
+const BLOG_SUPABASE_ANON_KEY =
+  import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || "WKLEJ_TUTAJ_ANON_KEY_BLOGA"
+
+const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
 
 // Pobiera obrazek w tle i zapisuje go w localStorage jako Base64, aby nigdy nie migał przy przeładowaniu
 async function cacheAvatarAsBase64(imageUrl) {
@@ -93,6 +102,10 @@ function App() {
     }
   })
 
+  // Wszyscy zarejestrowani użytkownicy z bazy BLOGA (tabela "User") oraz fraza wyszukiwania
+  const [blogUsers, setBlogUsers] = useState([])
+  const [searchQuery, setSearchQuery] = useState("")
+
   // Nadawcy nieprzeczytanych wiadomości, którzy są obecnie offline (pozostają na liście z szarą kropką)
   const [offlineUnreadSenders, setOfflineUnreadSenders] = useState({})
   const [selectedUser, setSelectedUser] = useState(null)
@@ -128,18 +141,66 @@ function App() {
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
 
-  // Wymuszenie odświeżenia ikony (favicon.ico) z pominięciem agresywnej pamięci podręcznej przeglądarki
+  // Wymuszenie odświeżenia ikony (favicon-32x32.png) z pominięciem agresywnej pamięci podręcznej przeglądarki
   useEffect(() => {
     const existingLinks = document.querySelectorAll("link[rel*='icon']")
     existingLinks.forEach((el) => el.remove())
 
     const newLink = document.createElement("link")
-    newLink.rel = "shortcut icon"
-    newLink.type = "image/x-icon"
-    newLink.href = `/favicon.ico?v=${Date.now()}`
+    newLink.rel = "icon"
+    newLink.type = "image/png"
+    newLink.href = `/favicon/favicon-32x32.png?v=${Date.now()}`
 
     document.head.appendChild(newLink)
   }, [])
+
+  // Pobranie wszystkich użytkowników z bazy BLOGA (tabela "User"), którzy kiedykolwiek zalogowali się na bloga
+  useEffect(() => {
+    if (!currentUserEmail) return
+
+    let isMounted = true
+
+    const fetchAllBlogUsers = async () => {
+      try {
+        const { data, error } = await blogSupabase
+          .from("User")
+          .select("id, name, email, image")
+          .order("name", { ascending: true })
+
+        if (!isMounted) return
+
+        if (error) {
+          console.error("Błąd pobierania listy użytkowników z bazy bloga:", error.message)
+          return
+        }
+
+        if (data) {
+          const normalized = data
+            .filter((u) => u.email && u.email.toLowerCase().trim() !== currentUserEmail)
+            .map((u) => {
+              const email = u.email.toLowerCase().trim()
+              return {
+                id: u.id || email,
+                email,
+                name: u.name || email,
+                avatar: u.image || "",
+                source: "offline",
+              }
+            })
+
+          setBlogUsers(normalized)
+        }
+      } catch (err) {
+        console.error("Wyjątek podczas pobierania użytkowników bloga:", err)
+      }
+    }
+
+    fetchAllBlogUsers()
+
+    return () => {
+      isMounted = false
+    }
+  }, [currentUserEmail])
 
   // Oznaczenie pokoju jako przeczytany w tabeli chat_reads i usunięcie nadawcy z listy offline po odczytaniu
   const markRoomAsRead = async (targetRoomId, partnerEmail = null) => {
@@ -662,13 +723,60 @@ function App() {
     }
   }
 
-  // Połączona lista kontaktów: najpierw użytkownicy online, a poniżej nadawcy nieprzeczytanych wiadomości (offline z szarą kropką)
+  // Połączona lista kontaktów:
+  // - Gdy wpisano frazę w wyszukiwarkę: filtruje wszystkich zarejestrowanych użytkowników z bazy bloga
+  // - Gdy pole szukania jest puste: wyświetla użytkowników online + nadawców nieprzeczytanych wiadomości (offline)
   const displayedUsers = useMemo(() => {
     const mergedMap = new Map()
+    const onlineMap = new Map()
 
     onlineUsers.forEach((u) => {
       const email = u.email.toLowerCase().trim()
-      mergedMap.set(email, { ...u, email, isOnline: true })
+      onlineMap.set(email, { ...u, email, isOnline: true })
+    })
+
+    const trimmedQuery = searchQuery.trim().toLowerCase()
+
+    if (trimmedQuery) {
+      // Tryb wyszukiwania po wszystkich zarejestrowanych użytkownikach bloga
+      blogUsers.forEach((bUser) => {
+        const email = bUser.email.toLowerCase().trim()
+        const nameMatch = (bUser.name || "").toLowerCase().includes(trimmedQuery)
+        const emailMatch = email.includes(trimmedQuery)
+
+        if (nameMatch || emailMatch) {
+          if (onlineMap.has(email)) {
+            mergedMap.set(email, onlineMap.get(email))
+          } else {
+            mergedMap.set(email, {
+              ...bUser,
+              email,
+              isOnline: false,
+            })
+          }
+        }
+      })
+
+      // Uwzględnij też osoby online, gdyby nie zdążyły się jeszcze zsynchronizować z blogUsers
+      onlineMap.forEach((oUser, email) => {
+        if (!mergedMap.has(email)) {
+          const nameMatch = (oUser.name || "").toLowerCase().includes(trimmedQuery)
+          const emailMatch = email.includes(trimmedQuery)
+          if (nameMatch || emailMatch) {
+            mergedMap.set(email, oUser)
+          }
+        }
+      })
+
+      return Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1
+        return (a.name || a.email).localeCompare(b.name || b.email)
+      })
+    }
+
+    // Domyślny widok (bez wyszukiwania): użytkownicy online + offline z nieprzeczytanymi wiadomościami
+    onlineMap.forEach((oUser, email) => {
+      mergedMap.set(email, oUser)
     })
 
     Object.values(offlineUnreadSenders).forEach((sender) => {
@@ -677,11 +785,18 @@ function App() {
       const hasUnread = targetRoomId && (unreadByRoom[targetRoomId] || 0) > 0
 
       if (!mergedMap.has(email) && hasUnread) {
-        mergedMap.set(email, { ...sender, email, isOnline: false })
+        const blogUser = blogUsers.find((b) => b.email === email)
+        mergedMap.set(email, {
+          ...sender,
+          name: blogUser?.name || sender.name,
+          avatar: blogUser?.avatar || sender.avatar,
+          email,
+          isOnline: false,
+        })
       }
     })
 
-    // Jeśli aktualnie otwarta rozmowa jest z użytkownikiem offline, utrzymujemy go na liście do momentu jej zamknięcia
+    // Utrzymanie wybranego rozmówcy offline na liście do momentu zamknięcia rozmowy
     if (selectedUser?.email) {
       const selectedEmail = selectedUser.email.toLowerCase().trim()
       if (!mergedMap.has(selectedEmail)) {
@@ -690,7 +805,7 @@ function App() {
     }
 
     return Array.from(mergedMap.values())
-  }, [onlineUsers, offlineUnreadSenders, unreadByRoom, currentUserEmail, selectedUser])
+  }, [onlineUsers, blogUsers, searchQuery, offlineUnreadSenders, unreadByRoom, currentUserEmail, selectedUser])
 
   // Sprawdzenie, czy aktualny rozmówca w prawym panelu jest obecnie online
   const isSelectedUserOnline = useMemo(() => {
@@ -787,7 +902,7 @@ function App() {
     ""
   const myAvatar = session?.user?.user_metadata?.avatar_url || ""
 
-  // Wspólny pasek nawigacji (bez przycisków <- Blog oraz Powrót na Blog)
+  // Wspólny pasek nawigacji
   const renderNavbar = () => (
     <header
       className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${
@@ -798,21 +913,34 @@ function App() {
     >
       <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
         <a href="/" className="text-lg font-bold tracking-tight">
-          One Blog
+          Krzysztof Płonka
         </a>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Prześwitujący przycisk Chat (aktywny) z sumą nieprzeczytanych wiadomości */}
+          {/* Transparentny przycisk Chat z ikoną dymku i licznikiem nieprzeczytanych wiadomości */}
           <a
             href="/chat"
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl backdrop-blur-md border text-sm font-medium shadow-sm transition cursor-pointer ${
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
               darkMode
-                ? "bg-white/10 hover:bg-white/20 border-white/20 text-white"
-                : "bg-white/40 hover:bg-white/60 border-gray-300/60 text-gray-900"
+                ? "hover:bg-zinc-800 text-zinc-100"
+                : "hover:bg-gray-100 text-gray-900"
             }`}
           >
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-            Chat
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+            >
+              <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+            </svg>
+            <span>Chat</span>
             {totalUnreadCount > 0 && (
               <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
                 {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
@@ -1056,9 +1184,9 @@ function App() {
           </div>
         </div>
 
-        {/* Obszar roboczy: Lewy panel (użytkownicy) + Prawy panel (rozmowa) */}
+        {/* Obszar roboczy: Lewy panel (wyszukiwarka + użytkownicy) + Prawy panel (rozmowa) */}
         <div className="flex flex-1 min-h-0">
-          {/* LEWY PANEL: Lista użytkowników online oraz offline z nieprzeczytanymi wiadomościami */}
+          {/* LEWY PANEL: Wyszukiwarka wszystkich użytkowników bloga + lista aktywnych i offline */}
           <aside
             className={`${
               selectedUser ? "hidden md:flex" : "flex"
@@ -1067,19 +1195,64 @@ function App() {
             }`}
           >
             <div
-              className={`px-4 py-3 border-b ${
+              className={`p-3 border-b space-y-2 ${
                 darkMode
                   ? "bg-zinc-950/50 border-zinc-800"
                   : "bg-[#f9f9fb] border-gray-200"
               }`}
             >
               <p
-                className={`text-xs font-semibold uppercase tracking-wider ${
+                className={`text-xs font-semibold uppercase tracking-wider px-1 ${
                   darkMode ? "text-zinc-400" : "text-gray-500"
                 }`}
               >
                 Rozmowy i użytkownicy
               </p>
+
+              {/* Pole wyszukiwarki użytkowników bloga */}
+              <div className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Szukaj użytkownika bloga..."
+                  className={`w-full py-1.5 pl-8 pr-7 text-xs rounded-md border focus:outline-none focus:border-[#007aff] transition ${
+                    darkMode
+                      ? "bg-zinc-900 text-zinc-100 placeholder-zinc-500 border-zinc-700"
+                      : "bg-white text-gray-900 placeholder-gray-400 border-gray-300"
+                  }`}
+                />
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${
+                    darkMode ? "text-zinc-500" : "text-gray-400"
+                  }`}
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Wyczyść wyszukiwanie"
+                    className={`absolute right-2 top-1/2 -translate-y-1/2 text-xs cursor-pointer ${
+                      darkMode ? "text-zinc-400 hover:text-zinc-200" : "text-gray-400 hover:text-gray-600"
+                    }`}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
@@ -1093,7 +1266,9 @@ function App() {
                     darkMode ? "text-zinc-500" : "text-gray-400"
                   }`}
                 >
-                  Brak zalogowanych użytkowników online ani nieprzeczytanych wiadomości.
+                  {searchQuery.trim()
+                    ? `Nie znaleziono użytkownika pasującego do „${searchQuery}”.`
+                    : "Brak zalogowanych użytkowników online. Wpisz imię lub e-mail powyżej, aby znaleźć użytkownika bloga."}
                 </p>
               ) : (
                 displayedUsers.map((user) => {
@@ -1101,9 +1276,9 @@ function App() {
                   const targetRoomId = getRoomId(currentUserEmail, user.email)
                   const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
 
-                  // Kolor kropki statusu: zielony w czacie, pomarańczowy na blogu, szary gdy offline (z nieprzeczytanymi)
+                  // Kolor kropki statusu: zielony w czacie, pomarańczowy na blogu, szary gdy offline
                   let dotColorClass = "bg-gray-400"
-                  let statusTitle = "Offline (nieprzeczytane wiadomości)"
+                  let statusTitle = "Offline"
                   if (user.isOnline) {
                     if (user.source === "chat") {
                       dotColorClass = "bg-green-500"
@@ -1147,7 +1322,7 @@ function App() {
                             darkMode ? "text-zinc-400" : "text-gray-500"
                           }`}
                         >
-                          {user.isOnline ? user.email : "Offline • kliknij, aby odczytać"}
+                          {user.isOnline ? user.email : "Offline • kliknij, aby napisać"}
                         </p>
                       </div>
 
@@ -1178,7 +1353,7 @@ function App() {
                     darkMode ? "text-zinc-500" : "text-gray-400"
                   }`}
                 >
-                  Wybierz użytkownika z listy po lewej stronie, aby rozpocząć prywatną rozmowę.
+                  Wybierz użytkownika z listy lub wyszukaj go po lewej stronie, aby rozpocząć rozmowę.
                 </p>
               </div>
             ) : (
