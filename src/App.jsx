@@ -912,12 +912,16 @@ function App() {
       }`}
     >
       <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
-        <a href="/" className="text-lg font-bold tracking-tight">
-          Krzysztof Płonka
+        <a
+          href="https://krzysztofplonka.pl"
+          target="_self"
+          className="text-lg font-bold tracking-tight"
+        >
+          One Blog
         </a>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Transparentny przycisk Chat z ikoną dymku i licznikiem nieprzeczytanych wiadomości */}
+          {/* Transparentny przycisk Chat z migającą zieloną kropką i licznikiem nieprzeczytanych wiadomości */}
           <a
             href="/chat"
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
@@ -926,20 +930,7 @@ function App() {
                 : "hover:bg-gray-100 text-gray-900"
             }`}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="shrink-0"
-            >
-              <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-            </svg>
+            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shrink-0"></span>
             <span>Chat</span>
             {totalUnreadCount > 0 && (
               <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
