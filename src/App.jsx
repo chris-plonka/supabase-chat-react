@@ -10,6 +10,14 @@ const BLOG_SUPABASE_ANON_KEY =
 
 const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
 
+// Konwersja klucza publicznego VAPID do formatu Uint8Array wymaganego przez PushManager
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/")
+  const rawData = window.atob(base64)
+  return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)))
+}
+
 // Pobiera obrazek w tle i zapisuje go w localStorage jako Base64, aby nigdy nie migał przy przeładowaniu
 async function cacheAvatarAsBase64(imageUrl) {
   if (!imageUrl || imageUrl.startsWith("data:")) return imageUrl
@@ -112,6 +120,12 @@ function App() {
   const [unreadByRoom, setUnreadByRoom] = useState({})
   const [sending, setSending] = useState(false)
 
+  // Stany powiadomień Web Push (obsługa iOS Safari, Android oraz Desktop)
+  const [pushSupported, setPushSupported] = useState(false)
+  const [notificationPermission, setNotificationPermission] = useState("default")
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [subscribingPush, setSubscribingPush] = useState(false)
+
   // Stany dla paska nawigacji (identycznego jak w blogu)
   const [darkMode, setDarkMode] = useState(() => {
     if (typeof window !== "undefined") {
@@ -140,6 +154,118 @@ function App() {
   const roomId = getRoomId(currentUserEmail, selectedUser?.email)
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
+
+  // Synchronizacja plakietki (licznika nieprzeczytanych wiadomości) na ikonie aplikacji (PWA Badging API)
+  useEffect(() => {
+    if (typeof navigator !== "undefined" && "setAppBadge" in navigator) {
+      if (totalUnreadCount > 0) {
+        navigator.setAppBadge(totalUnreadCount).catch(() => {})
+      } else if ("clearAppBadge" in navigator) {
+        navigator.clearAppBadge().catch(() => {})
+      }
+    }
+  }, [totalUnreadCount])
+
+  // Sprawdzenie wsparcia i aktualnego statusu Web Push przy starcie
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const isSupported =
+      "Notification" in window &&
+      "serviceWorker" in navigator &&
+      "PushManager" in window
+
+    setPushSupported(isSupported)
+
+    if ("Notification" in window) {
+      setNotificationPermission(Notification.permission)
+    }
+
+    if (!isSupported || !currentUserEmail) return
+
+    const syncExistingSubscription = async () => {
+      try {
+        const registration = await navigator.serviceWorker.register("/sw.js")
+        await navigator.serviceWorker.ready
+        const existingSub = await registration.pushManager.getSubscription()
+
+        if (existingSub) {
+          setPushSubscribed(true)
+          const subJson = existingSub.toJSON()
+          if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+            await supabase.from("push_subscriptions").upsert(
+              {
+                user_email: currentUserEmail,
+                endpoint: subJson.endpoint,
+                p256dh: subJson.keys.p256dh,
+                auth: subJson.keys.auth,
+              },
+              { onConflict: "endpoint" }
+            )
+          }
+        }
+      } catch (err) {
+        console.warn("Błąd sprawdzania subskrypcji Push:", err)
+      }
+    }
+
+    syncExistingSubscription()
+  }, [currentUserEmail])
+
+  // Funkcja wywoływana bezpośrednio po kliknięciu przycisku "Włącz powiadomienia" (wymagane przez iOS Safari)
+  const handleEnablePushNotifications = async () => {
+    if (!pushSupported || !currentUserEmail || subscribingPush) return
+
+    setSubscribingPush(true)
+    try {
+      const permission = await Notification.requestPermission()
+      setNotificationPermission(permission)
+
+      if (permission !== "granted") {
+        return
+      }
+
+      const registration = await navigator.serviceWorker.register("/sw.js")
+      await navigator.serviceWorker.ready
+
+      const vapidPublicKey = import.meta.env?.VITE_VAPID_PUBLIC_KEY
+      if (!vapidPublicKey) {
+        console.error("Brak zmiennej VITE_VAPID_PUBLIC_KEY w pliku .env")
+        return
+      }
+
+      let subscription = await registration.pushManager.getSubscription()
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        })
+      }
+
+      const subJson = subscription.toJSON()
+      if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+        const { error } = await supabase.from("push_subscriptions").upsert(
+          {
+            user_email: currentUserEmail,
+            endpoint: subJson.endpoint,
+            p256dh: subJson.keys.p256dh,
+            auth: subJson.keys.auth,
+          },
+          { onConflict: "endpoint" }
+        )
+
+        if (!error) {
+          setPushSubscribed(true)
+        } else {
+          console.error("Błąd zapisu subskrypcji Push w Supabase:", error.message)
+        }
+      }
+    } catch (err) {
+      console.error("Błąd aktywacji powiadomień Push:", err)
+    } finally {
+      setSubscribingPush(false)
+    }
+  }
 
   // Wymuszenie odświeżenia ikony (favicon-32x32.png) z pominięciem agresywnej pamięci podręcznej przeglądarki
   useEffect(() => {
@@ -723,9 +849,7 @@ function App() {
     }
   }
 
-  // Połączona lista kontaktów:
-  // - Gdy wpisano frazę w wyszukiwarkę: filtruje wszystkich zarejestrowanych użytkowników z bazy bloga
-  // - Gdy pole szukania jest puste: wyświetla użytkowników online + nadawców nieprzeczytanych wiadomości (offline)
+  // Połączona lista kontaktów
   const displayedUsers = useMemo(() => {
     const mergedMap = new Map()
     const onlineMap = new Map()
@@ -738,7 +862,6 @@ function App() {
     const trimmedQuery = searchQuery.trim().toLowerCase()
 
     if (trimmedQuery) {
-      // Tryb wyszukiwania po wszystkich zarejestrowanych użytkownikach bloga
       blogUsers.forEach((bUser) => {
         const email = bUser.email.toLowerCase().trim()
         const nameMatch = (bUser.name || "").toLowerCase().includes(trimmedQuery)
@@ -757,7 +880,6 @@ function App() {
         }
       })
 
-      // Uwzględnij też osoby online, gdyby nie zdążyły się jeszcze zsynchronizować z blogUsers
       onlineMap.forEach((oUser, email) => {
         if (!mergedMap.has(email)) {
           const nameMatch = (oUser.name || "").toLowerCase().includes(trimmedQuery)
@@ -774,7 +896,6 @@ function App() {
       })
     }
 
-    // Domyślny widok (bez wyszukiwania): użytkownicy online + offline z nieprzeczytanymi wiadomościami
     onlineMap.forEach((oUser, email) => {
       mergedMap.set(email, oUser)
     })
@@ -796,7 +917,6 @@ function App() {
       }
     })
 
-    // Utrzymanie wybranego rozmówcy offline na liście do momentu zamknięcia rozmowy
     if (selectedUser?.email) {
       const selectedEmail = selectedUser.email.toLowerCase().trim()
       if (!mergedMap.has(selectedEmail)) {
@@ -915,13 +1035,13 @@ function App() {
         <a
           href="https://krzysztofplonka.pl"
           target="_self"
-          className="text-lg font-bold tracking-tight"
+          className="text-lg font-bold tracking-tight hover:opacity-80 transition"
         >
           One Blog
         </a>
 
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Transparentny przycisk Chat z migającą zieloną kropką i licznikiem nieprzeczytanych wiadomości */}
+          {/* Transparentny przycisk Chat z migającą zieloną kropką, ikoną dymku i licznikiem nieprzeczytanych wiadomości */}
           <a
             href="/chat"
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
@@ -931,6 +1051,20 @@ function App() {
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shrink-0"></span>
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="shrink-0"
+            >
+              <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+            </svg>
             <span>Chat</span>
             {totalUnreadCount > 0 && (
               <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
@@ -1159,20 +1293,51 @@ function App() {
           darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"
         }`}
       >
-        {/* Pasek statusu czatu (na telefonie widoczny tylko na liście użytkowników) */}
+        {/* Pasek statusu czatu z dyskretnym przyciskiem aktywacji powiadomień Push */}
         <div
           className={`${
             selectedUser ? "hidden md:flex" : "flex"
-          } px-4 sm:px-6 py-3 border-b justify-between items-center shrink-0 ${
+          } px-4 sm:px-6 py-3 border-b justify-between items-center gap-3 shrink-0 ${
             darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
           }`}
         >
-          <div>
-            <p className="font-semibold text-sm">{myDisplayName}</p>
+          <div className="min-w-0">
+            <p className="font-semibold text-sm truncate">{myDisplayName}</p>
             <p className={`text-xs ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
               {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
             </p>
           </div>
+
+          {/* Dyskretny przycisk "Włącz powiadomienia" (wymagany m.in. na iPhone iOS Safari) */}
+          {pushSupported && !pushSubscribed && notificationPermission !== "denied" && (
+            <button
+              type="button"
+              onClick={handleEnablePushNotifications}
+              disabled={subscribingPush}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition cursor-pointer shrink-0 ${
+                darkMode
+                  ? "bg-zinc-800/80 hover:bg-zinc-800 border-zinc-700 text-zinc-200"
+                  : "bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700"
+              }`}
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="text-[#007aff] shrink-0"
+              >
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+              <span>{subscribingPush ? "Włączanie..." : "Włącz powiadomienia"}</span>
+            </button>
+          )}
         </div>
 
         {/* Obszar roboczy: Lewy panel (wyszukiwarka + użytkownicy) + Prawy panel (rozmowa) */}
@@ -1193,7 +1358,7 @@ function App() {
               }`}
             >
               <p
-                className={`text-xs font-semibold uppercase tracking-wider px-1 ${
+                className={`text-xs font-semibold uppercase tracking-wider ${
                   darkMode ? "text-zinc-400" : "text-gray-500"
                 }`}
               >
@@ -1237,7 +1402,9 @@ function App() {
                     onClick={() => setSearchQuery("")}
                     aria-label="Wyczyść wyszukiwanie"
                     className={`absolute right-2 top-1/2 -translate-y-1/2 text-xs cursor-pointer ${
-                      darkMode ? "text-zinc-400 hover:text-zinc-200" : "text-gray-400 hover:text-gray-600"
+                      darkMode
+                        ? "text-zinc-400 hover:text-zinc-200"
+                        : "text-gray-400 hover:text-gray-600"
                     }`}
                   >
                     ✕
