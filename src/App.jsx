@@ -222,6 +222,9 @@ function App() {
   const mountedRef = useRef(true)
   const dropdownRef = useRef(null)
   const hasHistoryEntryRef = useRef(false)
+  // Refy zapobiegają przywracaniu starych liczników przez opóźnione zapytania/realtime.
+  const activeRoomIdRef = useRef(null)
+  const localReadAtRef = useRef({})
 
 
   useEffect(() => {
@@ -238,6 +241,10 @@ function App() {
   }
 
   const roomId = getRoomId(currentUserEmail, selectedUser?.email)
+
+  useEffect(() => {
+    activeRoomIdRef.current = roomId
+  }, [roomId])
 
   const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
 
@@ -414,12 +421,17 @@ function App() {
     }
   }, [currentUserEmail])
 
-  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads i usunięcie nadawcy z listy offline po odczytaniu
+  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads.
+  // Najpierw aktualizujemy stan lokalny i znacznik czasu, aby spóźnione
+  // pobranie wiadomości nie mogło ponownie pokazać starego licznika.
   const markRoomAsRead = async (targetRoomId, partnerEmail = null) => {
     if (!currentUserEmail || !targetRoomId) return
 
+    const readAt = Date.now()
+    localReadAtRef.current[targetRoomId] = readAt
+
     setUnreadByRoom((prev) => {
-      if (!prev[targetRoomId]) return prev
+      if (!(targetRoomId in prev)) return prev
       const updated = { ...prev }
       delete updated[targetRoomId]
       return updated
@@ -435,14 +447,18 @@ function App() {
       })
     }
 
-    await supabase.from("chat_reads").upsert(
+    const { error } = await supabase.from("chat_reads").upsert(
       {
         user_email: currentUserEmail,
         room_id: targetRoomId,
-        last_read_at: new Date().toISOString(),
+        last_read_at: new Date(readAt).toISOString(),
       },
       { onConflict: "user_email,room_id" }
     )
+
+    if (error) {
+      console.error("Nie udało się zapisać odczytu rozmowy:", error)
+    }
   }
 
   // Synchronizacja trybu ciemnego/jasnego z klasą .dark i localStorage
@@ -476,12 +492,14 @@ function App() {
     }
     setSelectedUser(user)
 
-    // Zeruj licznik natychmiast po otwarciu rozmowy i zapisz odczyt w Supabase.
+    // Ustaw ref synchronicznie, zanim React uruchomi efekty i zapytania.
     const targetRoomId = getRoomId(currentUserEmail, user?.email)
+    activeRoomIdRef.current = targetRoomId
     if (targetRoomId) markRoomAsRead(targetRoomId, user?.email)
   }
 
   const closeConversation = () => {
+    activeRoomIdRef.current = null
     if (hasHistoryEntryRef.current) {
       hasHistoryEntryRef.current = false
       window.history.back()
@@ -494,6 +512,7 @@ function App() {
     const handlePopState = () => {
       if (hasHistoryEntryRef.current) {
         hasHistoryEntryRef.current = false
+        activeRoomIdRef.current = null
         setSelectedUser(null)
       }
     }
@@ -637,7 +656,10 @@ function App() {
         // nawet wtedy, gdy początkowe pobieranie nieprzeczytanych zakończy się po jej otwarciu.
         if (roomId && msg.room_id === roomId) return
 
-        const lastRead = readMap.get(msg.room_id) || 0
+        const lastRead = Math.max(
+          readMap.get(msg.room_id) || 0,
+          localReadAtRef.current[msg.room_id] || 0
+        )
         const msgTime = new Date(msg.created_at).getTime()
         if (msgTime > lastRead) {
           counts[msg.room_id] = (counts[msg.room_id] || 0) + 1
@@ -677,6 +699,7 @@ function App() {
   }
 
   const signOut = () => {
+    activeRoomIdRef.current = null
     setSelectedUser(null)
     localStorage.removeItem("kp_chat_user")
     localStorage.removeItem("kp_online_users")
@@ -793,8 +816,8 @@ function App() {
             senderEmail &&
             senderEmail !== currentUserEmail
           ) {
-            if (newMsg.room_id === roomId) {
-              markRoomAsRead(roomId, senderEmail)
+            if (newMsg.room_id === activeRoomIdRef.current) {
+              markRoomAsRead(newMsg.room_id, senderEmail)
             } else {
               setUnreadByRoom((prev) => ({
                 ...prev,
