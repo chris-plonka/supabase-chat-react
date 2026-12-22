@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { createClient } from '@supabase/supabase-js';
 
 // ============================================================================
-// WBUDOWANE IKONY SVG (BRAK ZALEŻNOŚCI OD LUCIDE-REACT)
+// WBUDOWANE IKONY SVG (ZERO ZEWNĘTRZNYCH ZALEŻNOŚCI IKON)
 // ============================================================================
 const Icon = ({ children, className = 'w-4 h-4' }) => (
   <svg
@@ -128,22 +128,41 @@ const ZoomInIcon = ({ className }) => (
 );
 
 // ============================================================================
-// KONFIGURACJA KLIENTÓW SUPABASE (ENV + FALLBACKI)
+// KONFIGURACJA KLIENTÓW SUPABASE (BEZPIECZNA INICJALIZACJA)
 // ============================================================================
-const CHAT_SUPABASE_URL =
-  import.meta.env?.VITE_SUPABASE_URL || 'https://twoj-projekt-czatu.supabase.co';
-const CHAT_SUPABASE_ANON_KEY =
-  import.meta.env?.VITE_SUPABASE_ANON_KEY || 'TWÓJ_KLUCZ_ANON_CZATU';
+const getEnvVar = (key, fallback = '') => {
+  try {
+    return (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key]) || fallback;
+  } catch {
+    return fallback;
+  }
+};
 
-const BLOG_SUPABASE_URL =
-  import.meta.env?.VITE_BLOG_SUPABASE_URL || 'https://lngupnuohjcuwxjfebqd.supabase.co';
-const BLOG_SUPABASE_ANON_KEY =
-  import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || 'TWÓJ_KLUCZ_ANON_BLOGA';
+const CHAT_SUPABASE_URL = getEnvVar('VITE_SUPABASE_URL', 'https://twoj-projekt-czatu.supabase.co');
+const CHAT_SUPABASE_ANON_KEY = getEnvVar('VITE_SUPABASE_ANON_KEY', 'TWÓJ_KLUCZ_ANON_CZATU');
 
-const VAPID_PUBLIC_KEY = import.meta.env?.VITE_VAPID_PUBLIC_KEY || '';
+const BLOG_SUPABASE_URL = getEnvVar('VITE_BLOG_SUPABASE_URL', 'https://lngupnuohjcuwxjfebqd.supabase.co');
+const BLOG_SUPABASE_ANON_KEY = getEnvVar('VITE_BLOG_SUPABASE_ANON_KEY', 'TWÓJ_KLUCZ_ANON_BLOGA');
 
-const supabase = createClient(CHAT_SUPABASE_URL, CHAT_SUPABASE_ANON_KEY);
-const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY);
+const VAPID_PUBLIC_KEY = getEnvVar('VITE_VAPID_PUBLIC_KEY', '');
+
+const isValidSupabaseConfig = (url, key) =>
+  Boolean(url && key && url.startsWith('https://') && !url.includes('twoj-projekt'));
+
+const supabase = isValidSupabaseConfig(CHAT_SUPABASE_URL, CHAT_SUPABASE_ANON_KEY)
+  ? createClient(CHAT_SUPABASE_URL, CHAT_SUPABASE_ANON_KEY)
+  : null;
+
+const blogSupabase = isValidSupabaseConfig(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
+  ? createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'blog-lookup-client'
+      }
+    })
+  : null;
 
 // Stały administrator przypięty zawsze na pierwszej pozycji listy kontaktów
 const PINNED_ADMIN = {
@@ -155,10 +174,6 @@ const PINNED_ADMIN = {
 // ============================================================================
 // FUNKCJE POMOCNICZE (KOMPRESJA OBRAZÓW, VAPID, BADGE)
 // ============================================================================
-
-/**
- * Automatyczna kompresja zdjęć po stronie przeglądarki do formatu JPEG (max 1200px).
- */
 async function compressImageToJpeg(file, maxDimension = 1200, quality = 0.82) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -188,7 +203,6 @@ async function compressImageToJpeg(file, maxDimension = 1200, quality = 0.82) {
         return;
       }
 
-      // Białe tło dla przezroczystych PNG przed konwersją do JPEG
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
@@ -250,30 +264,25 @@ function formatTime(isoString) {
 // GŁÓWNY KOMPONENT APLIKACJI
 // ============================================================================
 export default function App() {
-  // Stan autoryzacji
   const [session, setSession] = useState(null);
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authMode, setAuthMode] = useState('login');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Stan kontaktów i wyszukiwarki użytkowników z bazy bloga
   const [recentContacts, setRecentContacts] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [blogSearchResults, setBlogSearchResults] = useState([]);
   const [isSearchingBlog, setIsSearchingBlog] = useState(false);
   const [selectedContact, setSelectedContact] = useState(null);
 
-  // Stan obecności online (Supabase Realtime Presence)
-  const [onlineUsers, setOnlineUsers] = useState({}); // { [email]: { status: 'online' | 'away', online_at } }
+  const [onlineUsers, setOnlineUsers] = useState({});
 
-  // Stan wiadomości i licznika nieprzeczytanych
   const [messages, setMessages] = useState([]);
-  const [unreadCounts, setUnreadCounts] = useState({}); // { [senderEmail]: number }
+  const [unreadCounts, setUnreadCounts] = useState({});
   const [loadingMessages, setLoadingMessages] = useState(false);
 
-  // Stan wpisywania wiadomości i obsługi zdjęć (wybór pliku + Ctrl+V + kompresja)
   const [messageText, setMessageText] = useState('');
   const [pendingImageFile, setPendingImageFile] = useState(null);
   const [pendingImagePreview, setPendingImagePreview] = useState(null);
@@ -281,8 +290,7 @@ export default function App() {
   const [isSending, setIsSending] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
 
-  // Stan powiadomień Web Push
-  const [pushStatus, setPushStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
+  const [pushStatus, setPushStatus] = useState('default');
   const [isSubscribingPush, setIsSubscribingPush] = useState(false);
 
   const messagesEndRef = useRef(null);
@@ -295,6 +303,8 @@ export default function App() {
   // 1. ZARZĄDZANIE SESJĄ SUPABASE
   // --------------------------------------------------------------------------
   useEffect(() => {
+    if (!supabase) return;
+
     supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
       setSession(initialSession);
     });
@@ -310,6 +320,11 @@ export default function App() {
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
+    if (!supabase) {
+      setAuthError('Brak konfiguracji VITE_SUPABASE_URL lub VITE_SUPABASE_ANON_KEY.');
+      return;
+    }
+
     setAuthLoading(true);
     setAuthError('');
 
@@ -336,17 +351,19 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
     setSelectedContact(null);
     setMessages([]);
     updateAppBadgeCount(0);
   };
 
   // --------------------------------------------------------------------------
-  // 2. POWIADOMIENIA WEB PUSH (iOS / ANDROID / DESKTOP) I PLAKIETKI (setAppBadge)
+  // 2. POWIADOMIENIA WEB PUSH I PLAKIETKI (setAppBadge)
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
       setPushStatus('unsupported');
       return;
     }
@@ -357,7 +374,6 @@ export default function App() {
     return Object.values(unreadCounts).reduce((acc, val) => acc + val, 0);
   }, [unreadCounts]);
 
-  // Synchronizacja licznika nieprzeczytanych wiadomości na ikonie aplikacji
   useEffect(() => {
     updateAppBadgeCount(totalUnread);
   }, [totalUnread]);
@@ -375,7 +391,7 @@ export default function App() {
       const permission = await Notification.requestPermission();
       setPushStatus(permission);
 
-      if (permission === 'granted' && currentUserEmail) {
+      if (permission === 'granted' && currentUserEmail && supabase) {
         const registration = await navigator.serviceWorker.ready;
         if (VAPID_PUBLIC_KEY && registration.pushManager) {
           const subscription = await registration.pushManager.subscribe({
@@ -404,7 +420,7 @@ export default function App() {
   // 3. REALTIME PRESENCE (STATUS ONLINE / ZARAZ WRACAM / OFFLINE)
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!currentUserEmail) return;
+    if (!currentUserEmail || !supabase) return;
 
     const presenceChannel = supabase.channel('global-chat-presence', {
       config: {
@@ -461,7 +477,7 @@ export default function App() {
   // --------------------------------------------------------------------------
   useEffect(() => {
     const query = searchQuery.trim();
-    if (!query) {
+    if (!query || !blogSupabase) {
       setBlogSearchResults([]);
       setIsSearchingBlog(false);
       return;
@@ -504,7 +520,7 @@ export default function App() {
   // 5. POBIERANIE KONWERSACJI I LICZNIKA NIEPRZECZYTANYCH WIADOMOŚCI
   // --------------------------------------------------------------------------
   const fetchConversationsAndUnread = useCallback(async () => {
-    if (!currentUserEmail) return;
+    if (!currentUserEmail || !supabase) return;
 
     const { data, error } = await supabase
       .from('messages')
@@ -587,7 +603,7 @@ export default function App() {
   // --------------------------------------------------------------------------
   const markMessagesAsRead = useCallback(
     async (partnerEmail) => {
-      if (!currentUserEmail || !partnerEmail) return;
+      if (!currentUserEmail || !partnerEmail || !supabase) return;
 
       setUnreadCounts((prev) => {
         if (!prev[partnerEmail]) return prev;
@@ -607,7 +623,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!currentUserEmail || !selectedContact?.email) return;
+    if (!currentUserEmail || !selectedContact?.email || !supabase) return;
 
     const partnerEmail = selectedContact.email.toLowerCase();
     let isMounted = true;
@@ -639,7 +655,7 @@ export default function App() {
   }, [currentUserEmail, selectedContact, markMessagesAsRead]);
 
   useEffect(() => {
-    if (!currentUserEmail) return;
+    if (!currentUserEmail || !supabase) return;
 
     const channel = supabase
       .channel('realtime-messages-channel')
@@ -734,7 +750,6 @@ export default function App() {
     e.target.value = '';
   };
 
-  // Wklejanie zrzutów ekranu bezpośrednio ze schowka (Ctrl + V)
   const handlePaste = (e) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -764,7 +779,7 @@ export default function App() {
   // --------------------------------------------------------------------------
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!selectedContact?.email || !currentUserEmail) return;
+    if (!selectedContact?.email || !currentUserEmail || !supabase) return;
     if (!messageText.trim() && !pendingImageFile) return;
 
     setIsSending(true);
@@ -815,9 +830,6 @@ export default function App() {
     }
   };
 
-  // --------------------------------------------------------------------------
-  // HELPER DO RENDEROWANIA KROPKI STATUSU ONLINE / AWAY / OFFLINE
-  // --------------------------------------------------------------------------
   const renderPresenceDot = (email) => {
     const info = onlineUsers[email?.toLowerCase()];
     if (!info) {
@@ -860,6 +872,13 @@ export default function App() {
           <p className="text-sm text-center text-slate-500 mb-6">
             Zaloguj się, aby pisać z administratorem i czytelnikami
           </p>
+
+          {!supabase && (
+            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+              Skonfiguruj zmienne środowiskowe <strong>VITE_SUPABASE_URL</strong> oraz{' '}
+              <strong>VITE_SUPABASE_ANON_KEY</strong> w ustawieniach Vercel.
+            </div>
+          )}
 
           {authError && (
             <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
@@ -930,13 +949,11 @@ export default function App() {
   // ==========================================================================
   return (
     <div className="h-screen bg-slate-100 flex overflow-hidden text-slate-800">
-      {/* LEWY PANEL: LISTA KONTAKTÓW I WYSZUKIWARKA UŻYTKOWNIKÓW Z BAZY BLOGA */}
       <aside
         className={`w-full md:w-80 lg:w-96 bg-white border-r border-slate-200 flex flex-col shrink-0 ${
           selectedContact ? 'hidden md:flex' : 'flex'
         }`}
       >
-        {/* Nagłówek */}
         <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -953,7 +970,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Dyskretny przycisk Web Push (iOS/Android/Desktop) */}
             {pushStatus !== 'granted' && pushStatus !== 'unsupported' && (
               <button
                 type="button"
@@ -1000,7 +1016,6 @@ export default function App() {
           </div>
         </div>
 
-        {/* Wyszukiwarka użytkowników z bazy bloga (lngupnuohjcuwxjfebqd.supabase.co) */}
         <div className="p-3 border-b border-slate-100">
           <div className="relative">
             <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1028,7 +1043,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Lista kontaktów ze stałym administratorem na 1. pozycji */}
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
           {displayedContacts.map((contact) => {
             const isSelected = selectedContact?.email?.toLowerCase() === contact.email.toLowerCase();
@@ -1047,7 +1061,6 @@ export default function App() {
                     : 'hover:bg-slate-50'
                 }`}
               >
-                {/* Awatar + kropka statusu */}
                 <div className="relative shrink-0">
                   <div
                     className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm ${
@@ -1067,7 +1080,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Dane kontaktu */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
                     <span className="font-semibold text-sm text-slate-900 truncate flex items-center gap-1.5">
@@ -1103,7 +1115,6 @@ export default function App() {
         </div>
       </aside>
 
-      {/* PRAWY PANEL: OKNO KONWERSACJI */}
       <main
         className={`flex-1 flex flex-col bg-slate-50 ${
           !selectedContact ? 'hidden md:flex' : 'flex'
@@ -1123,7 +1134,6 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Nagłówek aktywnego czatu */}
             <header className="h-16 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <button
@@ -1163,7 +1173,6 @@ export default function App() {
               </div>
             </header>
 
-            {/* Obszar wiadomości */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {loadingMessages ? (
                 <div className="flex items-center justify-center h-full text-slate-400 text-xs gap-2">
@@ -1236,7 +1245,6 @@ export default function App() {
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Podgląd wybranego / wklejonego obrazka przed wysłaniem */}
             {(pendingImagePreview || isCompressingImage) && (
               <div className="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center gap-3">
                 {isCompressingImage ? (
@@ -1270,7 +1278,6 @@ export default function App() {
               </div>
             )}
 
-            {/* Formularz wysyłania wiadomości (obsługuje Ctrl+V) */}
             <form
               onSubmit={handleSendMessage}
               onPaste={handlePaste}
@@ -1330,7 +1337,6 @@ export default function App() {
         )}
       </main>
 
-      {/* LIGHTBOX DO POWIĘKSZANIA ZDJĘĆ */}
       {lightboxUrl && (
         <div
           onClick={() => setLightboxUrl(null)}
