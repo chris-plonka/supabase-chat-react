@@ -1221,12 +1221,32 @@ function App() {
     })
   }
 
+  // Przewijanie rozmowy do najnowszej wiadomości.
+  // Uruchamiamy je zarówno po zmianie wiadomości, jak i po otwarciu
+  // innej rozmowy. Dodatkowe klatki uwzględniają renderowanie DOM i zdjęć.
   useEffect(() => {
-    const container = chatContainerRef.current
-    if (container) {
+    if (!selectedUser) return
+
+    let timeoutId
+    let animationFrameId
+
+    const scrollToLatestMessage = () => {
+      const container = chatContainerRef.current
+      if (!container) return
       container.scrollTop = container.scrollHeight
     }
-  }, [messages])
+
+    animationFrameId = window.requestAnimationFrame(() => {
+      scrollToLatestMessage()
+      animationFrameId = window.requestAnimationFrame(scrollToLatestMessage)
+    })
+    timeoutId = window.setTimeout(scrollToLatestMessage, 150)
+
+    return () => {
+      window.cancelAnimationFrame(animationFrameId)
+      window.clearTimeout(timeoutId)
+    }
+  }, [messages, selectedUser?.email])
 
   const myDisplayName =
     session?.user?.user_metadata?.full_name ||
