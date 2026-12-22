@@ -1861,7 +1861,7 @@ function App() {
           : "bg-[#f2f2f7] hover:bg-gray-200 border-gray-300/70 text-gray-700"
       }`}
     >
-      📷
+      📎
     </button>
 
     <input
