@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { createClient } from '@supabase/supabase-js';
 
 // ============================================================================
-// WBUDOWANE IKONY SVG (ZERO ZEWNĘTRZNYCH ZALEŻNOŚCI IKON)
+// WBUDOWANE IKONY SVG (BRAK ZALEŻNOŚCI OD LUCIDE-REACT - PEŁNA ZGODNOŚĆ Z VITE)
 // ============================================================================
 const Icon = ({ children, className = 'w-4 h-4' }) => (
   <svg
@@ -149,7 +149,7 @@ const ZoomInIcon = ({ className }) => (
 );
 
 // ============================================================================
-// KONFIGURACJA KLIENTÓW SUPABASE (BEZPIECZNA INICJALIZACJA)
+// KONFIGURACJA KLIENTÓW SUPABASE
 // ============================================================================
 const getEnvVar = (key, fallback = '') => {
   try {
@@ -193,7 +193,7 @@ const PINNED_ADMIN = {
 };
 
 // ============================================================================
-// FUNKCJE POMOCNICZE (KOMPRESJA OBRAZÓW, VAPID, BADGE)
+// FUNKCJE POMOCNICZE (KOMPRESJA JPEG MAX 1200PX, VAPID, BADGE)
 // ============================================================================
 async function compressImageToJpeg(file, maxDimension = 1200, quality = 0.82) {
   return new Promise((resolve, reject) => {
@@ -286,10 +286,6 @@ function formatTime(isoString) {
 // ============================================================================
 export default function App() {
   const [session, setSession] = useState(null);
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
-  const [authMode, setAuthMode] = useState('login');
-  const [authLoading, setAuthLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -320,11 +316,13 @@ export default function App() {
 
   const currentUser = session?.user || null;
   const currentUserEmail = currentUser?.email?.toLowerCase() || '';
-  const currentUserAvatar = currentUser?.user_metadata?.avatar_url || currentUser?.user_metadata?.picture || '';
-  const currentUserName = currentUser?.user_metadata?.full_name || currentUser?.user_metadata?.name || currentUserEmail;
+  const currentUserAvatar =
+    currentUser?.user_metadata?.avatar_url || currentUser?.user_metadata?.picture || '';
+  const currentUserName =
+    currentUser?.user_metadata?.full_name || currentUser?.user_metadata?.name || currentUserEmail;
 
   // --------------------------------------------------------------------------
-  // 1. ZARZĄDZANIE SESJĄ SUPABASE (GOOGLE OAUTH + EMAIL/HASŁO)
+  // 1. AUTORYZACJA SUPABASE (TYLKO LOGOWANIE KONTEM GOOGLE)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!supabase) return;
@@ -365,38 +363,6 @@ export default function App() {
     }
   };
 
-  const handleAuthSubmit = async (e) => {
-    e.preventDefault();
-    if (!supabase) {
-      setAuthError('Brak konfiguracji VITE_SUPABASE_URL lub VITE_SUPABASE_ANON_KEY.');
-      return;
-    }
-
-    setAuthLoading(true);
-    setAuthError('');
-
-    try {
-      if (authMode === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: authEmail.trim(),
-          password: authPassword
-        });
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.auth.signUp({
-          email: authEmail.trim(),
-          password: authPassword
-        });
-        if (error) throw error;
-        setAuthError('Konto utworzone. Sprawdź skrzynkę e-mail lub zaloguj się.');
-      }
-    } catch (err) {
-      setAuthError(err.message || 'Wystąpił błąd logowania.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handleLogout = async () => {
     if (supabase) {
       await supabase.auth.signOut();
@@ -410,7 +376,11 @@ export default function App() {
   // 2. POWIADOMIENIA WEB PUSH I PLAKIETKI (setAppBadge)
   // --------------------------------------------------------------------------
   useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      !('serviceWorker' in navigator)
+    ) {
       setPushStatus('unsupported');
       return;
     }
@@ -464,7 +434,7 @@ export default function App() {
   };
 
   // --------------------------------------------------------------------------
-  // 3. REALTIME PRESENCE (STATUS ONLINE / ZARAZ WRACAM / OFFLINE)
+  // 3. REALTIME PRESENCE (STATUS ONLINE / POMARAŃCZOWY / SZARY OFFLINE)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!currentUserEmail || !supabase) return;
@@ -904,108 +874,44 @@ export default function App() {
   };
 
   // ==========================================================================
-  // EKRAN LOGOWANIA (KONTO GOOGLE + E-MAIL/HASŁO)
+  // EKRAN LOGOWANIA (WYŁĄCZNIE KONTO GOOGLE)
   // ==========================================================================
   if (!session) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
-          <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-indigo-600 text-white mx-auto mb-4">
-            <MessageSquareIcon className="w-6 h-6" />
+          <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-indigo-600 text-white mx-auto mb-5 shadow-sm">
+            <MessageSquareIcon className="w-7 h-7" />
           </div>
-          <h1 className="text-2xl font-bold text-center text-slate-900 mb-1">
+          <h1 className="text-2xl font-bold text-center text-slate-900 mb-2">
             Komunikator Bloga
           </h1>
-          <p className="text-sm text-center text-slate-500 mb-6">
-            Zaloguj się kontem Google lub adresem e-mail
+          <p className="text-sm text-center text-slate-500 mb-7">
+            Zaloguj się za pomocą swojego konta Google, aby rozpocząć rozmowę
           </p>
 
           {!supabase && (
-            <div className="mb-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+            <div className="mb-5 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
               Skonfiguruj zmienne środowiskowe <strong>VITE_SUPABASE_URL</strong> oraz{' '}
-              <strong>VITE_SUPABASE_ANON_KEY</strong> w ustawieniach Vercel.
+              <strong>VITE_SUPABASE_ANON_KEY</strong> w ustawieniach projektu.
             </div>
           )}
 
           {authError && (
-            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="mb-5 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
               {authError}
             </div>
           )}
 
-          {/* PRZYCISK LOGOWANIA KONTEM GOOGLE */}
           <button
             type="button"
             onClick={handleGoogleLogin}
-            disabled={googleLoading || authLoading}
-            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-medium text-sm border border-slate-300 shadow-sm transition flex items-center justify-center gap-3 disabled:opacity-60"
+            disabled={googleLoading}
+            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-300 shadow-sm transition flex items-center justify-center gap-3 disabled:opacity-60"
           >
             {googleLoading ? <Loader2Icon className="w-5 h-5" /> : <GoogleLogo className="w-5 h-5" />}
-            <span>Kontynuuj z kontem Google</span>
+            <span>Zaloguj się przez Google</span>
           </button>
-
-          <div className="relative my-6">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-white px-3 text-slate-400">lub przez e-mail</span>
-            </div>
-          </div>
-
-          <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Adres e-mail
-              </label>
-              <input
-                type="email"
-                required
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="twoj@email.pl"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Hasło
-              </label>
-              <input
-                type="password"
-                required
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={authLoading || googleLoading}
-              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {authLoading && <Loader2Icon className="w-4 h-4" />}
-              {authMode === 'login' ? 'Zaloguj się' : 'Utwórz konto'}
-            </button>
-          </form>
-
-          <div className="mt-5 text-center">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode(authMode === 'login' ? 'register' : 'login');
-                setAuthError('');
-              }}
-              className="text-xs text-indigo-600 hover:underline font-medium"
-            >
-              {authMode === 'login'
-                ? 'Nie masz konta? Zarejestruj się'
-                : 'Masz już konto? Zaloguj się'}
-            </button>
-          </div>
         </div>
       </div>
     );
