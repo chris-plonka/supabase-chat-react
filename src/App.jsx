@@ -9,7 +9,7 @@ const ALWAYS_VISIBLE_ADMIN = {
   source: "offline",
 }
 
-export default function App() {
+function App() {
   // --- TUTAJ (wewnątrz App) umieszczamy wszystkie hooki useState i useRef ---
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState("")
