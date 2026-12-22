@@ -19,6 +19,27 @@ const Icon = ({ children, className = 'w-4 h-4' }) => (
   </svg>
 );
 
+const GoogleLogo = ({ className = 'w-5 h-5' }) => (
+  <svg className={className} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+      fill="#4285F4"
+    />
+    <path
+      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+      fill="#34A853"
+    />
+    <path
+      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+      fill="#FBBC05"
+    />
+    <path
+      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+      fill="#EA4335"
+    />
+  </svg>
+);
+
 const SendIcon = ({ className }) => (
   <Icon className={className}>
     <line x1="22" y1="2" x2="11" y2="13" />
@@ -269,6 +290,7 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authMode, setAuthMode] = useState('login');
   const [authLoading, setAuthLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
   const [recentContacts, setRecentContacts] = useState([]);
@@ -298,9 +320,11 @@ export default function App() {
 
   const currentUser = session?.user || null;
   const currentUserEmail = currentUser?.email?.toLowerCase() || '';
+  const currentUserAvatar = currentUser?.user_metadata?.avatar_url || currentUser?.user_metadata?.picture || '';
+  const currentUserName = currentUser?.user_metadata?.full_name || currentUser?.user_metadata?.name || currentUserEmail;
 
   // --------------------------------------------------------------------------
-  // 1. ZARZĄDZANIE SESJĄ SUPABASE
+  // 1. ZARZĄDZANIE SESJĄ SUPABASE (GOOGLE OAUTH + EMAIL/HASŁO)
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!supabase) return;
@@ -317,6 +341,29 @@ export default function App() {
 
     return () => subscription.unsubscribe();
   }, []);
+
+  const handleGoogleLogin = async () => {
+    if (!supabase) {
+      setAuthError('Brak konfiguracji VITE_SUPABASE_URL lub VITE_SUPABASE_ANON_KEY.');
+      return;
+    }
+
+    setGoogleLoading(true);
+    setAuthError('');
+
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin
+        }
+      });
+      if (error) throw error;
+    } catch (err) {
+      setAuthError(err.message || 'Nie udało się połączyć z kontem Google.');
+      setGoogleLoading(false);
+    }
+  };
 
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
@@ -857,7 +904,7 @@ export default function App() {
   };
 
   // ==========================================================================
-  // EKRAN LOGOWANIA / REJESTRACJI
+  // EKRAN LOGOWANIA (KONTO GOOGLE + E-MAIL/HASŁO)
   // ==========================================================================
   if (!session) {
     return (
@@ -870,7 +917,7 @@ export default function App() {
             Komunikator Bloga
           </h1>
           <p className="text-sm text-center text-slate-500 mb-6">
-            Zaloguj się, aby pisać z administratorem i czytelnikami
+            Zaloguj się kontem Google lub adresem e-mail
           </p>
 
           {!supabase && (
@@ -885,6 +932,26 @@ export default function App() {
               {authError}
             </div>
           )}
+
+          {/* PRZYCISK LOGOWANIA KONTEM GOOGLE */}
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            disabled={googleLoading || authLoading}
+            className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-slate-50 text-slate-800 font-medium text-sm border border-slate-300 shadow-sm transition flex items-center justify-center gap-3 disabled:opacity-60"
+          >
+            {googleLoading ? <Loader2Icon className="w-5 h-5" /> : <GoogleLogo className="w-5 h-5" />}
+            <span>Kontynuuj z kontem Google</span>
+          </button>
+
+          <div className="relative my-6">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-slate-200" />
+            </div>
+            <div className="relative flex justify-center text-xs uppercase">
+              <span className="bg-white px-3 text-slate-400">lub przez e-mail</span>
+            </div>
+          </div>
 
           <form onSubmit={handleAuthSubmit} className="space-y-4">
             <div>
@@ -917,7 +984,7 @@ export default function App() {
 
             <button
               type="submit"
-              disabled={authLoading}
+              disabled={authLoading || googleLoading}
               className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition flex items-center justify-center gap-2 disabled:opacity-60"
             >
               {authLoading && <Loader2Icon className="w-4 h-4" />}
@@ -955,18 +1022,33 @@ export default function App() {
         }`}
       >
         <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-sm text-slate-900 truncate">
-                {currentUserEmail}
-              </span>
-              {totalUnread > 0 && (
-                <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-600 text-white">
-                  {totalUnread}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {currentUserAvatar ? (
+              <img
+                src={currentUserAvatar}
+                alt={currentUserName}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-full object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-semibold text-sm flex items-center justify-center shrink-0">
+                {currentUserEmail[0]?.toUpperCase()}
+              </div>
+            )}
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-sm text-slate-900 truncate">
+                  {currentUserName}
                 </span>
-              )}
+                {totalUnread > 0 && (
+                  <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-600 text-white shrink-0">
+                    {totalUnread}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate">{currentUserEmail}</p>
             </div>
-            <p className="text-[11px] text-emerald-600 font-medium">Połączono z czatem</p>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -983,7 +1065,7 @@ export default function App() {
                 ) : (
                   <BellIcon className="w-3.5 h-3.5" />
                 )}
-                <span>Włącz powiadomienia</span>
+                <span className="hidden sm:inline">Włącz powiadomienia</span>
               </button>
             )}
 
