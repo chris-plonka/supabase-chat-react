@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { createClient } from "@supabase/supabase-js"
 import { supabase } from "../supbaseClient"
 
 const ALWAYS_VISIBLE_ADMIN = {
@@ -8,38 +9,6 @@ const ALWAYS_VISIBLE_ADMIN = {
   avatar: "",
   source: "offline",
 }
-
-function App() {
-  // --- TUTAJ (wewnątrz App) umieszczamy wszystkie hooki useState i useRef ---
-  const [selectedImage, setSelectedImage] = useState(null)
-  const [imagePreview, setImagePreview] = useState("")
-  const [uploadingImage, setUploadingImage] = useState(false)
-  const fileInputRef = useRef(null)
-
-  // ... Twoje pozostałe stany (session, darkMode, newMessage, sending, inputRef itd.) ...
-
-  const handleImageSelect = (e) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    if (!file.type.startsWith("image/")) {
-      alert("Wybierz plik graficzny (JPG, PNG, WebP).")
-      return
-    }
-
-    if (imagePreview) URL.revokeObjectURL(imagePreview)
-    setSelectedImage(file)
-    setImagePreview(URL.createObjectURL(file))
-  }
-
-  const clearSelectedImage = () => {
-    if (imagePreview) URL.revokeObjectURL(imagePreview)
-    setSelectedImage(null)
-    setImagePreview("")
-    if (fileInputRef.current) fileInputRef.current.value = ""
-  }
-
-  // ... reszta Twojego kodu komponentu App ...
 
 // Kompresja zdjęcia po stronie przeglądarki przed wysłaniem (max 1200px)
 async function compressImage(file, maxWidth = 1200, quality = 0.8) {
@@ -73,10 +42,14 @@ async function compressImage(file, maxWidth = 1200, quality = 0.8) {
 // Klient połączony z bazą danych BLOGA (tabela "User")
 const BLOG_SUPABASE_URL =
   import.meta.env?.VITE_BLOG_SUPABASE_URL || "https://lngupnuohjcuwxjfebqd.supabase.co"
-const BLOG_SUPABASE_ANON_KEY =
-  import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || "WKLEJ_TUTAJ_ANON_KEY_BLOGA"
+const BLOG_SUPABASE_ANON_KEY = import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || ""
 
-const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
+// Osobny klient bloga jest opcjonalny; bez klucza czat nadal działa,
+// ale lista użytkowników bloga nie zostanie pobrana.
+const blogSupabase =
+  BLOG_SUPABASE_ANON_KEY && BLOG_SUPABASE_ANON_KEY !== "WKLEJ_TUTAJ_ANON_KEY_BLOGA"
+    ? createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
+    : null
 
 // Konwersja klucza publicznego VAPID do formatu Uint8Array wymaganego przez PushManager
 function urlBase64ToUint8Array(base64String) {
@@ -164,6 +137,33 @@ const readCachedSession = () => {
 }
 
 function App() {
+  const [selectedImage, setSelectedImage] = useState(null)
+  const [imagePreview, setImagePreview] = useState("")
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const fileInputRef = useRef(null)
+
+  const handleImageSelect = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    if (!file.type.startsWith("image/")) {
+      alert("Wybierz plik graficzny (JPG, PNG, WebP).")
+      e.target.value = ""
+      return
+    }
+
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setSelectedImage(file)
+    setImagePreview(URL.createObjectURL(file))
+  }
+
+  const clearSelectedImage = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setSelectedImage(null)
+    setImagePreview("")
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
+
   const [session, setSession] = useState(() => readCachedSession())
   const [authLoading, setAuthLoading] = useState(() => !readCachedSession())
   const [messages, setMessages] = useState([])
@@ -211,6 +211,13 @@ function App() {
   const mountedRef = useRef(true)
   const dropdownRef = useRef(null)
   const hasHistoryEntryRef = useRef(false)
+
+
+  useEffect(() => {
+    return () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    }
+  }, [imagePreview])
 
   const currentUserEmail = session?.user?.email?.toLowerCase().trim() || ""
 
@@ -350,7 +357,7 @@ function App() {
 
   // Pobranie wszystkich użytkowników z bazy BLOGA (tabela "User"), którzy kiedykolwiek zalogowali się na bloga
   useEffect(() => {
-    if (!currentUserEmail) return
+    if (!currentUserEmail || !blogSupabase) return
 
     let isMounted = true
 
