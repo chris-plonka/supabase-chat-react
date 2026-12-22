@@ -2,6 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { createClient } from "@supabase/supabase-js"
 import { supabase } from "../supbaseClient"
 
+
+const ALWAYS_VISIBLE_ADMIN = {
+  id: "admin-krzysztof-plonka",
+  email: "krzysztofplonka1976@gmail.com",
+  name: "Krzysztof Płonka",
+  avatar: "",
+  source: "offline",
+};
+
+
+
 // Klient połączony z bazą danych BLOGA (tabela "User")
 const BLOG_SUPABASE_URL =
   import.meta.env?.VITE_BLOG_SUPABASE_URL || "https://lngupnuohjcuwxjfebqd.supabase.co"
@@ -850,7 +861,7 @@ function App() {
   }
 
   // Połączona lista kontaktów
-  const displayedUsers = useMemo(() => {
+    const displayedUsers = useMemo(() => {
     const mergedMap = new Map()
     const onlineMap = new Map()
 
@@ -859,9 +870,27 @@ function App() {
       onlineMap.set(email, { ...u, email, isOnline: true })
     })
 
+    const adminEmail = ALWAYS_VISIBLE_ADMIN.email.toLowerCase().trim()
+    const isCurrentUserAdmin = currentUserEmail === adminEmail
+
+    const getAdminEntry = () => {
+      if (onlineMap.has(adminEmail)) {
+        return onlineMap.get(adminEmail)
+      }
+      const blogAdmin = blogUsers.find((b) => b.email === adminEmail)
+      return {
+        ...ALWAYS_VISIBLE_ADMIN,
+        id: blogAdmin?.id || ALWAYS_VISIBLE_ADMIN.id,
+        name: blogAdmin?.name || ALWAYS_VISIBLE_ADMIN.name,
+        avatar: blogAdmin?.avatar || ALWAYS_VISIBLE_ADMIN.avatar,
+        isOnline: false,
+      }
+    }
+
     const trimmedQuery = searchQuery.trim().toLowerCase()
 
     if (trimmedQuery) {
+      // Tryb wyszukiwania po wszystkich zarejestrowanych użytkownikach bloga
       blogUsers.forEach((bUser) => {
         const email = bUser.email.toLowerCase().trim()
         const nameMatch = (bUser.name || "").toLowerCase().includes(trimmedQuery)
@@ -890,16 +919,37 @@ function App() {
         }
       })
 
+      // Upewnij się, że admin pojawi się w wynikach, jeśli pasuje do wyszukiwanej frazy
+      if (
+        !isCurrentUserAdmin &&
+        !mergedMap.has(adminEmail) &&
+        (ALWAYS_VISIBLE_ADMIN.name.toLowerCase().includes(trimmedQuery) ||
+          adminEmail.includes(trimmedQuery))
+      ) {
+        mergedMap.set(adminEmail, getAdminEntry())
+      }
+
       return Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.email === adminEmail) return -1
+        if (b.email === adminEmail) return 1
         if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1
         return (a.name || a.email).localeCompare(b.name || b.email)
       })
     }
 
+    // 1. Zawsze przypnij Krzysztofa Płonkę na górze listy (jeśli nie rozmawiasz sam ze sobą)
+    if (!isCurrentUserAdmin) {
+      mergedMap.set(adminEmail, getAdminEntry())
+    }
+
+    // 2. Dodaj pozostałych użytkowników online
     onlineMap.forEach((oUser, email) => {
-      mergedMap.set(email, oUser)
+      if (!mergedMap.has(email)) {
+        mergedMap.set(email, oUser)
+      }
     })
 
+    // 3. Dodaj nadawców nieprzeczytanych wiadomości (offline)
     Object.values(offlineUnreadSenders).forEach((sender) => {
       const email = sender.email.toLowerCase().trim()
       const targetRoomId = getRoomId(currentUserEmail, email)
@@ -917,6 +967,7 @@ function App() {
       }
     })
 
+    // 4. Utrzymaj wybranego rozmówcę offline na liście do czasu zamknięcia rozmowy
     if (selectedUser?.email) {
       const selectedEmail = selectedUser.email.toLowerCase().trim()
       if (!mergedMap.has(selectedEmail)) {
