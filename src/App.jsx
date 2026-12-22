@@ -475,6 +475,10 @@ function App() {
       hasHistoryEntryRef.current = true
     }
     setSelectedUser(user)
+
+    // Zeruj licznik natychmiast po otwarciu rozmowy i zapisz odczyt w Supabase.
+    const targetRoomId = getRoomId(currentUserEmail, user?.email)
+    if (targetRoomId) markRoomAsRead(targetRoomId, user?.email)
   }
 
   const closeConversation = () => {
@@ -604,6 +608,8 @@ function App() {
       return
     }
 
+    let active = true
+
     const fetchAllUnread = async () => {
       const { data: reads } = await supabase
         .from("chat_reads")
@@ -627,6 +633,10 @@ function App() {
       const sendersMap = {}
 
       msgs.forEach((msg) => {
+        // Otwarta rozmowa jest traktowana jako przeczytana — nie przywracaj jej licznika
+        // nawet wtedy, gdy początkowe pobieranie nieprzeczytanych zakończy się po jej otwarciu.
+        if (roomId && msg.room_id === roomId) return
+
         const lastRead = readMap.get(msg.room_id) || 0
         const msgTime = new Date(msg.created_at).getTime()
         if (msgTime > lastRead) {
@@ -645,12 +655,16 @@ function App() {
         }
       })
 
+      if (!active) return
       setUnreadByRoom(counts)
       setOfflineUnreadSenders(sendersMap)
     }
 
     fetchAllUnread()
-  }, [currentUserEmail])
+    return () => {
+      active = false
+    }
+  }, [currentUserEmail, roomId])
 
   useEffect(() => {
     if (!authLoading && session && selectedUser && inputRef.current) {
