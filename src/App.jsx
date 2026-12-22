@@ -1,23 +1,131 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createClient } from '@supabase/supabase-js';
-import {
-  Send,
-  Image as ImageIcon,
-  X,
-  Search,
-  Bell,
-  BellOff,
-  LogOut,
-  Check,
-  CheckCheck,
-  Shield,
-  MessageSquare,
-  Loader2,
-  User as UserIcon,
-  ArrowLeft,
-  Paperclip,
-  ZoomIn
-} from 'lucide-react';
+
+// ============================================================================
+// WBUDOWANE IKONY SVG (BRAK ZALEŻNOŚCI OD LUCIDE-REACT)
+// ============================================================================
+const Icon = ({ children, className = 'w-4 h-4' }) => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    {children}
+  </svg>
+);
+
+const SendIcon = ({ className }) => (
+  <Icon className={className}>
+    <line x1="22" y1="2" x2="11" y2="13" />
+    <polygon points="22 2 15 22 11 13 2 9 22 2" />
+  </Icon>
+);
+
+const ImageIcon = ({ className }) => (
+  <Icon className={className}>
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+    <circle cx="8.5" cy="8.5" r="1.5" />
+    <polyline points="21 15 16 10 5 21" />
+  </Icon>
+);
+
+const XIcon = ({ className }) => (
+  <Icon className={className}>
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </Icon>
+);
+
+const SearchIcon = ({ className }) => (
+  <Icon className={className}>
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </Icon>
+);
+
+const BellIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+  </Icon>
+);
+
+const BellOffIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    <path d="M18.63 13A17.89 17.89 0 0 1 18 8" />
+    <path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14" />
+    <path d="M18 8a6 6 0 0 0-9.33-5" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </Icon>
+);
+
+const LogOutIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+    <polyline points="16 17 21 12 16 7" />
+    <line x1="21" y1="12" x2="9" y2="12" />
+  </Icon>
+);
+
+const CheckIcon = ({ className }) => (
+  <Icon className={className}>
+    <polyline points="20 6 9 17 4 12" />
+  </Icon>
+);
+
+const CheckCheckIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M18 6 7 17l-5-5" />
+    <path d="m22 10-7.5 7.5L13 16" />
+  </Icon>
+);
+
+const ShieldIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+  </Icon>
+);
+
+const MessageSquareIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+  </Icon>
+);
+
+const Loader2Icon = ({ className = 'w-4 h-4' }) => (
+  <Icon className={`${className} animate-spin`}>
+    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+  </Icon>
+);
+
+const UserIcon = ({ className }) => (
+  <Icon className={className}>
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+    <circle cx="12" cy="7" r="4" />
+  </Icon>
+);
+
+const ArrowLeftIcon = ({ className }) => (
+  <Icon className={className}>
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </Icon>
+);
+
+const ZoomInIcon = ({ className }) => (
+  <Icon className={className}>
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    <line x1="11" y1="8" x2="11" y2="14" />
+    <line x1="8" y1="11" x2="14" y2="11" />
+  </Icon>
+);
 
 // ============================================================================
 // KONFIGURACJA KLIENTÓW SUPABASE (ENV + FALLBACKI)
@@ -744,7 +852,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
           <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-indigo-600 text-white mx-auto mb-4">
-            <MessageSquare className="w-6 h-6" />
+            <MessageSquareIcon className="w-6 h-6" />
           </div>
           <h1 className="text-2xl font-bold text-center text-slate-900 mb-1">
             Komunikator Bloga
@@ -793,7 +901,7 @@ export default function App() {
               disabled={authLoading}
               className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              {authLoading && <Loader2Icon className="w-4 h-4" />}
               {authMode === 'login' ? 'Zaloguj się' : 'Utwórz konto'}
             </button>
           </form>
@@ -855,9 +963,9 @@ export default function App() {
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition"
               >
                 {isSubscribingPush ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <Loader2Icon className="w-3.5 h-3.5" />
                 ) : (
-                  <Bell className="w-3.5 h-3.5" />
+                  <BellIcon className="w-3.5 h-3.5" />
                 )}
                 <span>Włącz powiadomienia</span>
               </button>
@@ -868,7 +976,7 @@ export default function App() {
                 title="Powiadomienia push aktywne"
                 className="p-1.5 rounded-lg text-emerald-600 bg-emerald-50"
               >
-                <Bell className="w-4 h-4" />
+                <BellIcon className="w-4 h-4" />
               </span>
             )}
 
@@ -877,7 +985,7 @@ export default function App() {
                 title="Powiadomienia zablokowane w ustawieniach przeglądarki"
                 className="p-1.5 rounded-lg text-slate-400 bg-slate-100"
               >
-                <BellOff className="w-4 h-4" />
+                <BellOffIcon className="w-4 h-4" />
               </span>
             )}
 
@@ -887,7 +995,7 @@ export default function App() {
               title="Wyloguj się"
               className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-slate-100 transition"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOutIcon className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -895,7 +1003,7 @@ export default function App() {
         {/* Wyszukiwarka użytkowników z bazy bloga (lngupnuohjcuwxjfebqd.supabase.co) */}
         <div className="p-3 border-b border-slate-100">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
@@ -909,13 +1017,13 @@ export default function App() {
                 onClick={() => setSearchQuery('')}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
-                <X className="w-3.5 h-3.5" />
+                <XIcon className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
           {isSearchingBlog && (
             <p className="text-[11px] text-slate-400 mt-1.5 px-1 flex items-center gap-1">
-              <Loader2 className="w-3 h-3 animate-spin" /> Przeszukiwanie tabeli User bloga...
+              <Loader2Icon className="w-3 h-3" /> Przeszukiwanie tabeli User bloga...
             </p>
           )}
         </div>
@@ -949,7 +1057,7 @@ export default function App() {
                     }`}
                   >
                     {contact.isAdmin ? (
-                      <Shield className="w-5 h-5" />
+                      <ShieldIcon className="w-5 h-5" />
                     ) : (
                       (contact.name?.[0] || contact.email[0]).toUpperCase()
                     )}
@@ -1004,7 +1112,7 @@ export default function App() {
         {!selectedContact ? (
           <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
             <div className="w-16 h-16 rounded-2xl bg-white shadow-sm border border-slate-200 flex items-center justify-center mb-4">
-              <MessageSquare className="w-8 h-8 text-indigo-500" />
+              <MessageSquareIcon className="w-8 h-8 text-indigo-500" />
             </div>
             <h2 className="text-base font-semibold text-slate-700 mb-1">
               Wybierz rozmówcę z listy
@@ -1023,13 +1131,13 @@ export default function App() {
                   onClick={() => setSelectedContact(null)}
                   className="md:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
                 >
-                  <ArrowLeft className="w-5 h-5" />
+                  <ArrowLeftIcon className="w-5 h-5" />
                 </button>
 
                 <div className="relative shrink-0">
                   <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center font-semibold text-sm">
                     {selectedContact.isAdmin ? (
-                      <Shield className="w-4 h-4" />
+                      <ShieldIcon className="w-4 h-4" />
                     ) : (
                       (selectedContact.name?.[0] || selectedContact.email[0]).toUpperCase()
                     )}
@@ -1059,7 +1167,7 @@ export default function App() {
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {loadingMessages ? (
                 <div className="flex items-center justify-center h-full text-slate-400 text-xs gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" /> Ładowanie wiadomości...
+                  <Loader2Icon className="w-4 h-4" /> Ładowanie wiadomości...
                 </div>
               ) : messages.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-slate-400 text-xs">
@@ -1096,7 +1204,7 @@ export default function App() {
                               className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/50 text-white opacity-0 group-hover:opacity-100 transition"
                               title="Powiększ zdjęcie"
                             >
-                              <ZoomIn className="w-3.5 h-3.5" />
+                              <ZoomInIcon className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         )}
@@ -1115,9 +1223,9 @@ export default function App() {
                           <span>{formatTime(msg.created_at)}</span>
                           {isMine &&
                             (msg.is_read ? (
-                              <CheckCheck className="w-3.5 h-3.5 text-sky-300" />
+                              <CheckCheckIcon className="w-3.5 h-3.5 text-sky-300" />
                             ) : (
-                              <Check className="w-3.5 h-3.5" />
+                              <CheckIcon className="w-3.5 h-3.5" />
                             ))}
                         </div>
                       </div>
@@ -1133,7 +1241,7 @@ export default function App() {
               <div className="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center gap-3">
                 {isCompressingImage ? (
                   <div className="flex items-center gap-2 text-xs text-slate-500">
-                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                    <Loader2Icon className="w-4 h-4 text-indigo-600" />
                     Kompresowanie obrazu (JPEG, max 1200px)...
                   </div>
                 ) : (
@@ -1149,7 +1257,7 @@ export default function App() {
                       title="Usuń zdjęcie"
                       className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 text-white flex items-center justify-center hover:bg-red-600 transition shadow"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <XIcon className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 )}
@@ -1212,9 +1320,9 @@ export default function App() {
                 className="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition shrink-0 disabled:opacity-40 flex items-center justify-center"
               >
                 {isSending ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
+                  <Loader2Icon className="w-5 h-5" />
                 ) : (
-                  <Send className="w-5 h-5" />
+                  <SendIcon className="w-5 h-5" />
                 )}
               </button>
             </form>
@@ -1233,7 +1341,7 @@ export default function App() {
             onClick={() => setLightboxUrl(null)}
             className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20"
           >
-            <X className="w-6 h-6" />
+            <XIcon className="w-6 h-6" />
           </button>
           <img
             src={lightboxUrl}
