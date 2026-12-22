@@ -1,1721 +1,1247 @@
-import { useEffect, useMemo, useRef, useState } from "react"
-import { createClient } from "@supabase/supabase-js"
-import { supabase } from "../supbaseClient"
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createClient } from '@supabase/supabase-js';
+import {
+  Send,
+  Image as ImageIcon,
+  X,
+  Search,
+  Bell,
+  BellOff,
+  LogOut,
+  Check,
+  CheckCheck,
+  Shield,
+  MessageSquare,
+  Loader2,
+  User as UserIcon,
+  ArrowLeft,
+  Paperclip,
+  ZoomIn
+} from 'lucide-react';
 
+// ============================================================================
+// KONFIGURACJA KLIENTÓW SUPABASE (ENV + FALLBACKI)
+// ============================================================================
+const CHAT_SUPABASE_URL =
+  import.meta.env?.VITE_SUPABASE_URL || 'https://twoj-projekt-czatu.supabase.co';
+const CHAT_SUPABASE_ANON_KEY =
+  import.meta.env?.VITE_SUPABASE_ANON_KEY || 'TWÓJ_KLUCZ_ANON_CZATU';
 
-const ALWAYS_VISIBLE_ADMIN = {
-  id: "admin-krzysztof-plonka",
-  email: "krzysztofplonka1976@gmail.com",
-  name: "Krzysztof Płonka",
-  avatar: "",
-  source: "offline",
+const BLOG_SUPABASE_URL =
+  import.meta.env?.VITE_BLOG_SUPABASE_URL || 'https://lngupnuohjcuwxjfebqd.supabase.co';
+const BLOG_SUPABASE_ANON_KEY =
+  import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || 'TWÓJ_KLUCZ_ANON_BLOGA';
+
+const VAPID_PUBLIC_KEY = import.meta.env?.VITE_VAPID_PUBLIC_KEY || '';
+
+const supabase = createClient(CHAT_SUPABASE_URL, CHAT_SUPABASE_ANON_KEY);
+const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY);
+
+// Stały administrator przypięty zawsze na pierwszej pozycji listy kontaktów
+const PINNED_ADMIN = {
+  email: 'krzysztofplonka1976@gmail.com',
+  name: 'Krzysztof Płonka',
+  role: 'Administrator'
 };
 
+// ============================================================================
+// FUNKCJE POMOCNICZE (KOMPRESJA OBRAZÓW, VAPID, BADGE)
+// ============================================================================
 
+/**
+ * Automatyczna kompresja zdjęć po stronie przeglądarki do formatu JPEG (max 1200px).
+ */
+async function compressImageToJpeg(file, maxDimension = 1200, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
 
-// Klient połączony z bazą danych BLOGA (tabela "User")
-const BLOG_SUPABASE_URL =
-  import.meta.env?.VITE_BLOG_SUPABASE_URL || "https://lngupnuohjcuwxjfebqd.supabase.co"
-const BLOG_SUPABASE_ANON_KEY =
-  import.meta.env?.VITE_BLOG_SUPABASE_ANON_KEY || "WKLEJ_TUTAJ_ANON_KEY_BLOGA"
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
 
-const blogSupabase = createClient(BLOG_SUPABASE_URL, BLOG_SUPABASE_ANON_KEY)
-
-// Konwersja klucza publicznego VAPID do formatu Uint8Array wymaganego przez PushManager
-function urlBase64ToUint8Array(base64String) {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/")
-  const rawData = window.atob(base64)
-  return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)))
-}
-
-// Pobiera obrazek w tle i zapisuje go w localStorage jako Base64, aby nigdy nie migał przy przeładowaniu
-async function cacheAvatarAsBase64(imageUrl) {
-  if (!imageUrl || imageUrl.startsWith("data:")) return imageUrl
-  try {
-    const res = await fetch(imageUrl, { referrerPolicy: "no-referrer" })
-    if (!res.ok) return imageUrl
-    const blob = await res.blob()
-    return await new Promise((resolve) => {
-      const reader = new FileReader()
-      reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : imageUrl)
-      reader.onerror = () => resolve(imageUrl)
-      reader.readAsDataURL(blob)
-    })
-  } catch {
-    return imageUrl
-  }
-}
-
-// Pomocniczy komponent avatara z ochroną przed blokadą Google (403/429) i fallbackiem na inicjały
-function UserAvatar({ src, name, sizeClass = "w-9 h-9", textClass = "text-xs", bgClass = "bg-[#007aff] text-white" }) {
-  const [imgError, setImgError] = useState(false)
-
-  useEffect(() => {
-    setImgError(false)
-  }, [src])
-
-  if (src && !imgError) {
-    return (
-      <img
-        src={src}
-        alt={name || "Avatar"}
-        referrerPolicy="no-referrer"
-        onError={() => setImgError(true)}
-        className={`${sizeClass} rounded-full object-cover shrink-0`}
-      />
-    )
-  }
-
-  const initials = (name || "U")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join("")
-    .toUpperCase()
-
-  return (
-    <div className={`${sizeClass} rounded-full ${bgClass} flex items-center justify-center ${textClass} font-bold shrink-0`}>
-      {initials || "U"}
-    </div>
-  )
-}
-
-const readCachedSession = () => {
-  if (typeof window === "undefined") return null
-  try {
-    const cached = localStorage.getItem("kp_chat_user")
-    if (!cached) return null
-    const parsed = JSON.parse(cached)
-    if (!parsed?.email) return null
-    const normalizedEmail = parsed.email.toLowerCase().trim()
-    return {
-      user: {
-        id: parsed.id || normalizedEmail,
-        email: normalizedEmail,
-        user_metadata: {
-          full_name: parsed.name || normalizedEmail,
-          name: parsed.name || normalizedEmail,
-          avatar_url: parsed.avatar || parsed.rawAvatarUrl || "",
-        },
-      },
-    }
-  } catch {
-    return null
-  }
-}
-
-function App() {
-  const [session, setSession] = useState(() => readCachedSession())
-  const [authLoading, setAuthLoading] = useState(() => !readCachedSession())
-  const [messages, setMessages] = useState([])
-  const [newMessage, setNewMessage] = useState("")
-  const [onlineUsers, setOnlineUsers] = useState(() => {
-    if (typeof window === "undefined") return []
-    try {
-      const cached = localStorage.getItem("kp_online_users")
-      return cached ? JSON.parse(cached) : []
-    } catch {
-      return []
-    }
-  })
-
-  // Wszyscy zarejestrowani użytkownicy z bazy BLOGA (tabela "User") oraz fraza wyszukiwania
-  const [blogUsers, setBlogUsers] = useState([])
-  const [searchQuery, setSearchQuery] = useState("")
-
-  // Nadawcy nieprzeczytanych wiadomości, którzy są obecnie offline (pozostają na liście z szarą kropką)
-  const [offlineUnreadSenders, setOfflineUnreadSenders] = useState({})
-  const [selectedUser, setSelectedUser] = useState(null)
-  const [unreadByRoom, setUnreadByRoom] = useState({})
-  const [sending, setSending] = useState(false)
-
-  // Stany powiadomień Web Push (obsługa iOS Safari, Android oraz Desktop)
-  const [pushSupported, setPushSupported] = useState(false)
-  const [notificationPermission, setNotificationPermission] = useState("default")
-  const [pushSubscribed, setPushSubscribed] = useState(false)
-  const [subscribingPush, setSubscribingPush] = useState(false)
-
-  // Stany dla paska nawigacji (identycznego jak w blogu)
-  const [darkMode, setDarkMode] = useState(() => {
-    if (typeof window !== "undefined") {
-      return (
-        localStorage.getItem("theme") === "dark" ||
-        document.documentElement.classList.contains("dark")
-      )
-    }
-    return false
-  })
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  const chatContainerRef = useRef(null)
-  const inputRef = useRef(null)
-  const mountedRef = useRef(true)
-  const dropdownRef = useRef(null)
-  const hasHistoryEntryRef = useRef(false)
-
-  const currentUserEmail = session?.user?.email?.toLowerCase().trim() || ""
-
-  const getRoomId = (email1, email2) => {
-    if (!email1 || !email2) return null
-    return [email1.toLowerCase().trim(), email2.toLowerCase().trim()].sort().join("_")
-  }
-
-  const roomId = getRoomId(currentUserEmail, selectedUser?.email)
-
-  const totalUnreadCount = Object.values(unreadByRoom).reduce((sum, count) => sum + count, 0)
-
-  // Synchronizacja plakietki (licznika nieprzeczytanych wiadomości) na ikonie aplikacji (PWA Badging API)
-  useEffect(() => {
-    if (typeof navigator !== "undefined" && "setAppBadge" in navigator) {
-      if (totalUnreadCount > 0) {
-        navigator.setAppBadge(totalUnreadCount).catch(() => {})
-      } else if ("clearAppBadge" in navigator) {
-        navigator.clearAppBadge().catch(() => {})
-      }
-    }
-  }, [totalUnreadCount])
-
-  // Sprawdzenie wsparcia i aktualnego statusu Web Push przy starcie
-  useEffect(() => {
-    if (typeof window === "undefined") return
-
-    const isSupported =
-      "Notification" in window &&
-      "serviceWorker" in navigator &&
-      "PushManager" in window
-
-    setPushSupported(isSupported)
-
-    if ("Notification" in window) {
-      setNotificationPermission(Notification.permission)
-    }
-
-    if (!isSupported || !currentUserEmail) return
-
-    const syncExistingSubscription = async () => {
-      try {
-        const registration = await navigator.serviceWorker.register("/sw.js")
-        await navigator.serviceWorker.ready
-        const existingSub = await registration.pushManager.getSubscription()
-
-        if (existingSub) {
-          setPushSubscribed(true)
-          const subJson = existingSub.toJSON()
-          if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
-            await supabase.from("push_subscriptions").upsert(
-              {
-                user_email: currentUserEmail,
-                endpoint: subJson.endpoint,
-                p256dh: subJson.keys.p256dh,
-                auth: subJson.keys.auth,
-              },
-              { onConflict: "endpoint" }
-            )
-          }
-        }
-      } catch (err) {
-        console.warn("Błąd sprawdzania subskrypcji Push:", err)
-      }
-    }
-
-    syncExistingSubscription()
-  }, [currentUserEmail])
-
-  // Funkcja wywoływana bezpośrednio po kliknięciu przycisku "Włącz powiadomienia" (wymagane przez iOS Safari)
-  const handleEnablePushNotifications = async () => {
-    if (!pushSupported || !currentUserEmail || subscribingPush) return
-
-    setSubscribingPush(true)
-    try {
-      const permission = await Notification.requestPermission()
-      setNotificationPermission(permission)
-
-      if (permission !== "granted") {
-        return
-      }
-
-      const registration = await navigator.serviceWorker.register("/sw.js")
-      await navigator.serviceWorker.ready
-
-      const vapidPublicKey = import.meta.env?.VITE_VAPID_PUBLIC_KEY
-      if (!vapidPublicKey) {
-        console.error("Brak zmiennej VITE_VAPID_PUBLIC_KEY w pliku .env")
-        return
-      }
-
-      let subscription = await registration.pushManager.getSubscription()
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-        })
-      }
-
-      const subJson = subscription.toJSON()
-      if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
-        const { error } = await supabase.from("push_subscriptions").upsert(
-          {
-            user_email: currentUserEmail,
-            endpoint: subJson.endpoint,
-            p256dh: subJson.keys.p256dh,
-            auth: subJson.keys.auth,
-          },
-          { onConflict: "endpoint" }
-        )
-
-        if (!error) {
-          setPushSubscribed(true)
+      if (width > maxDimension || height > maxDimension) {
+        if (width > height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
         } else {
-          console.error("Błąd zapisu subskrypcji Push w Supabase:", error.message)
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Brak obsługi Canvas 2D w przeglądarce.'));
+        return;
+      }
+
+      // Białe tło dla przezroczystych PNG przed konwersją do JPEG
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error('Nie udało się skompresować obrazu do JPEG.'));
+            return;
+          }
+          const compressedFile = new File([blob], `chat_${Date.now()}.jpg`, {
+            type: 'image/jpeg',
+            lastModified: Date.now()
+          });
+          resolve(compressedFile);
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(err);
+    };
+
+    img.src = objectUrl;
+  });
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function updateAppBadgeCount(count) {
+  if (typeof navigator !== 'undefined' && 'setAppBadge' in navigator && 'clearAppBadge' in navigator) {
+    if (count > 0) {
+      navigator.setAppBadge(count).catch(() => {});
+    } else {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  }
+}
+
+function formatTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  return date.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+}
+
+// ============================================================================
+// GŁÓWNY KOMPONENT APLIKACJI
+// ============================================================================
+export default function App() {
+  // Stan autoryzacji
+  const [session, setSession] = useState(null);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Stan kontaktów i wyszukiwarki użytkowników z bazy bloga
+  const [recentContacts, setRecentContacts] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [blogSearchResults, setBlogSearchResults] = useState([]);
+  const [isSearchingBlog, setIsSearchingBlog] = useState(false);
+  const [selectedContact, setSelectedContact] = useState(null);
+
+  // Stan obecności online (Supabase Realtime Presence)
+  const [onlineUsers, setOnlineUsers] = useState({}); // { [email]: { status: 'online' | 'away', online_at } }
+
+  // Stan wiadomości i licznika nieprzeczytanych
+  const [messages, setMessages] = useState([]);
+  const [unreadCounts, setUnreadCounts] = useState({}); // { [senderEmail]: number }
+  const [loadingMessages, setLoadingMessages] = useState(false);
+
+  // Stan wpisywania wiadomości i obsługi zdjęć (wybór pliku + Ctrl+V + kompresja)
+  const [messageText, setMessageText] = useState('');
+  const [pendingImageFile, setPendingImageFile] = useState(null);
+  const [pendingImagePreview, setPendingImagePreview] = useState(null);
+  const [isCompressingImage, setIsCompressingImage] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState(null);
+
+  // Stan powiadomień Web Push
+  const [pushStatus, setPushStatus] = useState('default'); // 'default' | 'granted' | 'denied' | 'unsupported'
+  const [isSubscribingPush, setIsSubscribingPush] = useState(false);
+
+  const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
+
+  const currentUser = session?.user || null;
+  const currentUserEmail = currentUser?.email?.toLowerCase() || '';
+
+  // --------------------------------------------------------------------------
+  // 1. ZARZĄDZANIE SESJĄ SUPABASE
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
+      setSession(initialSession);
+    });
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setSession(newSession);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError('');
+
+    try {
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: authEmail.trim(),
+          password: authPassword
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.auth.signUp({
+          email: authEmail.trim(),
+          password: authPassword
+        });
+        if (error) throw error;
+        setAuthError('Konto utworzone. Sprawdź skrzynkę e-mail lub zaloguj się.');
+      }
+    } catch (err) {
+      setAuthError(err.message || 'Wystąpił błąd logowania.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    setSelectedContact(null);
+    setMessages([]);
+    updateAppBadgeCount(0);
+  };
+
+  // --------------------------------------------------------------------------
+  // 2. POWIADOMIENIA WEB PUSH (iOS / ANDROID / DESKTOP) I PLAKIETKI (setAppBadge)
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      setPushStatus('unsupported');
+      return;
+    }
+    setPushStatus(Notification.permission);
+  }, []);
+
+  const totalUnread = useMemo(() => {
+    return Object.values(unreadCounts).reduce((acc, val) => acc + val, 0);
+  }, [unreadCounts]);
+
+  // Synchronizacja licznika nieprzeczytanych wiadomości na ikonie aplikacji
+  useEffect(() => {
+    updateAppBadgeCount(totalUnread);
+  }, [totalUnread]);
+
+  const handleEnableNotifications = async () => {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+      alert(
+        'Twoja przeglądarka nie obsługuje powiadomień Web Push. Na iOS dodaj aplikację do ekranu głównego (PWA).'
+      );
+      return;
+    }
+
+    setIsSubscribingPush(true);
+    try {
+      const permission = await Notification.requestPermission();
+      setPushStatus(permission);
+
+      if (permission === 'granted' && currentUserEmail) {
+        const registration = await navigator.serviceWorker.ready;
+        if (VAPID_PUBLIC_KEY && registration.pushManager) {
+          const subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+          });
+
+          await supabase.from('push_subscriptions').upsert(
+            {
+              user_email: currentUserEmail,
+              subscription: subscription.toJSON(),
+              updated_at: new Date().toISOString()
+            },
+            { onConflict: 'user_email' }
+          );
         }
       }
     } catch (err) {
-      console.error("Błąd aktywacji powiadomień Push:", err)
+      console.error('Błąd subskrypcji Web Push:', err);
     } finally {
-      setSubscribingPush(false)
+      setIsSubscribingPush(false);
     }
-  }
+  };
 
-  // Wymuszenie odświeżenia ikony (favicon-32x32.png) z pominięciem agresywnej pamięci podręcznej przeglądarki
+  // --------------------------------------------------------------------------
+  // 3. REALTIME PRESENCE (STATUS ONLINE / ZARAZ WRACAM / OFFLINE)
+  // --------------------------------------------------------------------------
   useEffect(() => {
-    const existingLinks = document.querySelectorAll("link[rel*='icon']")
-    existingLinks.forEach((el) => el.remove())
+    if (!currentUserEmail) return;
 
-    const newLink = document.createElement("link")
-    newLink.rel = "icon"
-    newLink.type = "image/png"
-    newLink.href = `/favicon/favicon-32x32.png?v=${Date.now()}`
-
-    document.head.appendChild(newLink)
-  }, [])
-
-  // Pobranie wszystkich użytkowników z bazy BLOGA (tabela "User"), którzy kiedykolwiek zalogowali się na bloga
-  useEffect(() => {
-    if (!currentUserEmail) return
-
-    let isMounted = true
-
-    const fetchAllBlogUsers = async () => {
-      try {
-        const { data, error } = await blogSupabase
-          .from("User")
-          .select("id, name, email, image")
-          .order("name", { ascending: true })
-
-        if (!isMounted) return
-
-        if (error) {
-          console.error("Błąd pobierania listy użytkowników z bazy bloga:", error.message)
-          return
-        }
-
-        if (data) {
-          const normalized = data
-            .filter((u) => u.email && u.email.toLowerCase().trim() !== currentUserEmail)
-            .map((u) => {
-              const email = u.email.toLowerCase().trim()
-              return {
-                id: u.id || email,
-                email,
-                name: u.name || email,
-                avatar: u.image || "",
-                source: "offline",
-              }
-            })
-
-          setBlogUsers(normalized)
-        }
-      } catch (err) {
-        console.error("Wyjątek podczas pobierania użytkowników bloga:", err)
-      }
-    }
-
-    fetchAllBlogUsers()
-
-    return () => {
-      isMounted = false
-    }
-  }, [currentUserEmail])
-
-  // Oznaczenie pokoju jako przeczytany w tabeli chat_reads i usunięcie nadawcy z listy offline po odczytaniu
-  const markRoomAsRead = async (targetRoomId, partnerEmail = null) => {
-    if (!currentUserEmail || !targetRoomId) return
-
-    setUnreadByRoom((prev) => {
-      if (!prev[targetRoomId]) return prev
-      const updated = { ...prev }
-      delete updated[targetRoomId]
-      return updated
-    })
-
-    if (partnerEmail) {
-      const normalizedPartner = partnerEmail.toLowerCase().trim()
-      setOfflineUnreadSenders((prev) => {
-        if (!prev[normalizedPartner]) return prev
-        const updated = { ...prev }
-        delete updated[normalizedPartner]
-        return updated
-      })
-    }
-
-    await supabase.from("chat_reads").upsert(
-      {
-        user_email: currentUserEmail,
-        room_id: targetRoomId,
-        last_read_at: new Date().toISOString(),
-      },
-      { onConflict: "user_email,room_id" }
-    )
-  }
-
-  // Synchronizacja trybu ciemnego/jasnego z klasą .dark i localStorage
-  useEffect(() => {
-    const root = document.documentElement
-    if (darkMode) {
-      root.classList.add("dark")
-      localStorage.setItem("theme", "dark")
-    } else {
-      root.classList.remove("dark")
-      localStorage.setItem("theme", "light")
-    }
-  }, [darkMode])
-
-  // Zamykanie rozwijanego menu awatara po kliknięciu poza nim
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setMenuOpen(false)
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside)
-    return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [])
-
-  // Obsługa systemowego przycisku i gestu "Wstecz" na telefonie
-  const openConversation = (user) => {
-    if (!selectedUser) {
-      window.history.pushState({ chatRoomOpen: true }, "")
-      hasHistoryEntryRef.current = true
-    }
-    setSelectedUser(user)
-  }
-
-  const closeConversation = () => {
-    if (hasHistoryEntryRef.current) {
-      hasHistoryEntryRef.current = false
-      window.history.back()
-    } else {
-      setSelectedUser(null)
-    }
-  }
-
-  useEffect(() => {
-    const handlePopState = () => {
-      if (hasHistoryEntryRef.current) {
-        hasHistoryEntryRef.current = false
-        setSelectedUser(null)
-      }
-    }
-
-    window.addEventListener("popstate", handlePopState)
-    return () => window.removeEventListener("popstate", handlePopState)
-  }, [])
-
-  // 1. Logowanie: weryfikacja sesji z NextAuth bloga (/api/auth/session) z buforowaniem Base64 i blokadą migania awatara
-  useEffect(() => {
-    mountedRef.current = true
-
-    const fetchBlogSession = async () => {
-      try {
-        const response = await fetch("/api/auth/session", {
-          credentials: "include",
-        })
-
-        if (response.ok) {
-          const data = await response.json()
-
-          if (mountedRef.current && data?.user?.email) {
-            const normalizedEmail = data.user.email.toLowerCase().trim()
-            const normalizedName = data.user.name || normalizedEmail
-            const rawAvatarUrl = data.user.image || ""
-
-            let existing = null
-            try {
-              const existingRaw = localStorage.getItem("kp_chat_user")
-              existing = existingRaw ? JSON.parse(existingRaw) : null
-            } catch {
-              existing = null
-            }
-
-            const hasBase64Cached = Boolean(existing?.avatar && existing.avatar.startsWith("data:"))
-
-            if (
-              existing &&
-              existing.email === normalizedEmail &&
-              existing.name === normalizedName &&
-              existing.rawAvatarUrl === rawAvatarUrl &&
-              (hasBase64Cached || !rawAvatarUrl)
-            ) {
-              setAuthLoading(false)
-              return
-            }
-
-            const cachedBase64 =
-              hasBase64Cached && existing?.rawAvatarUrl === rawAvatarUrl
-                ? existing.avatar
-                : await cacheAvatarAsBase64(rawAvatarUrl)
-
-            const freshCache = {
-              id: data.user.id || normalizedEmail,
-              email: normalizedEmail,
-              name: normalizedName,
-              avatar: cachedBase64 || rawAvatarUrl,
-              rawAvatarUrl: rawAvatarUrl,
-            }
-
-            localStorage.setItem("kp_chat_user", JSON.stringify(freshCache))
-
-            const freshUser = {
-              id: freshCache.id,
-              email: freshCache.email,
-              user_metadata: {
-                full_name: freshCache.name,
-                name: freshCache.name,
-                avatar_url: freshCache.avatar,
-              },
-            }
-
-            if (mountedRef.current) {
-              setSession((prev) => {
-                if (
-                  prev?.user?.email === freshUser.email &&
-                  prev?.user?.user_metadata?.avatar_url === freshUser.user_metadata.avatar_url &&
-                  prev?.user?.user_metadata?.full_name === freshUser.user_metadata.full_name
-                ) {
-                  return prev
-                }
-                return { user: freshUser }
-              })
-              setAuthLoading(false)
-            }
-            return
-          }
-        }
-      } catch (err) {
-        console.error("Błąd pobierania sesji z bloga:", err)
-      }
-
-      if (mountedRef.current) {
-        localStorage.removeItem("kp_chat_user")
-        setSession(null)
-        setAuthLoading(false)
-      }
-    }
-
-    fetchBlogSession()
-
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
-
-  // Pobranie początkowych nieprzeczytanych wiadomości oraz danych nadawców offline (z bazy messages)
-  useEffect(() => {
-    if (!currentUserEmail) {
-      setUnreadByRoom({})
-      setOfflineUnreadSenders({})
-      return
-    }
-
-    const fetchAllUnread = async () => {
-      const { data: reads } = await supabase
-        .from("chat_reads")
-        .select("room_id, last_read_at")
-        .eq("user_email", currentUserEmail)
-
-      const readMap = new Map(
-        (reads || []).map((r) => [r.room_id, new Date(r.last_read_at).getTime()])
-      )
-
-      const { data: msgs } = await supabase
-        .from("messages")
-        .select("room_id, created_at, user_name, full_name, avatar")
-        .ilike("room_id", `%${currentUserEmail}%`)
-        .neq("user_name", currentUserEmail)
-        .order("created_at", { ascending: true })
-
-      if (!msgs) return
-
-      const counts = {}
-      const sendersMap = {}
-
-      msgs.forEach((msg) => {
-        const lastRead = readMap.get(msg.room_id) || 0
-        const msgTime = new Date(msg.created_at).getTime()
-        if (msgTime > lastRead) {
-          counts[msg.room_id] = (counts[msg.room_id] || 0) + 1
-
-          const senderEmail = (msg.user_name || "").toLowerCase().trim()
-          if (senderEmail && senderEmail !== currentUserEmail) {
-            sendersMap[senderEmail] = {
-              id: senderEmail,
-              email: senderEmail,
-              name: msg.full_name || senderEmail,
-              avatar: msg.avatar || "",
-              source: "offline",
-            }
-          }
-        }
-      })
-
-      setUnreadByRoom(counts)
-      setOfflineUnreadSenders(sendersMap)
-    }
-
-    fetchAllUnread()
-  }, [currentUserEmail])
-
-  useEffect(() => {
-    if (!authLoading && session && selectedUser && inputRef.current) {
-      inputRef.current.focus()
-    }
-  }, [authLoading, session, selectedUser])
-
-  const signIn = () => {
-    window.location.href = `/login?redirect=${encodeURIComponent("/chat")}`
-  }
-
-  const signOut = () => {
-    setSelectedUser(null)
-    localStorage.removeItem("kp_chat_user")
-    localStorage.removeItem("kp_online_users")
-    window.location.href = "/api/auth/signout?callbackUrl=/"
-  }
-
-  // 2. Globalny kanał obecności (lista zalogowanych użytkowników z deduplikacją blog vs chat i buforowaniem)
-  useEffect(() => {
-    if (!session?.user || !currentUserEmail) {
-      setOnlineUsers([])
-      return undefined
-    }
-
-    let publicAvatarUrl = session.user.user_metadata?.avatar_url || ""
-    try {
-      const cachedRaw = localStorage.getItem("kp_chat_user")
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw)
-        if (parsed?.rawAvatarUrl) {
-          publicAvatarUrl = parsed.rawAvatarUrl
-        }
-      }
-    } catch {
-      // ignoruj błąd parsowania
-    }
-
-    const metadata = session.user.user_metadata || {}
-    const myProfile = {
-      id: session.user.id,
-      email: currentUserEmail,
-      name: metadata.full_name || metadata.name || currentUserEmail,
-      avatar: publicAvatarUrl.startsWith("data:") ? "" : publicAvatarUrl,
-      source: "chat",
-    }
-
-    let leaveTimeout = null
-
-    const lobbyChannel = supabase.channel("global_lobby", {
+    const presenceChannel = supabase.channel('global-chat-presence', {
       config: {
         presence: {
-          key: currentUserEmail,
-        },
-      },
-    })
-
-    const updatePresence = () => {
-      const presenceState = lobbyChannel.presenceState()
-
-      const deduplicatedOthers = Object.values(presenceState)
-        .map((presences) => presences.find((p) => p.source === "chat") || presences[0])
-        .filter((user) => user?.email && user.email.toLowerCase().trim() !== currentUserEmail)
-
-      const uniqueUsers = Array.from(
-        new Map(deduplicatedOthers.map((u) => [u.email.toLowerCase().trim(), u])).values()
-      )
-
-      setOnlineUsers(uniqueUsers)
-      localStorage.setItem("kp_online_users", JSON.stringify(uniqueUsers))
-    }
-
-    const handleJoinOrSync = () => {
-      if (leaveTimeout) {
-        clearTimeout(leaveTimeout)
-        leaveTimeout = null
+          key: currentUserEmail
+        }
       }
-      updatePresence()
-    }
+    });
 
-    const handleLeave = () => {
-      if (leaveTimeout) clearTimeout(leaveTimeout)
-      leaveTimeout = setTimeout(() => {
-        updatePresence()
-      }, 2500)
-    }
-
-    lobbyChannel
-      .on("presence", { event: "sync" }, handleJoinOrSync)
-      .on("presence", { event: "join" }, handleJoinOrSync)
-      .on("presence", { event: "leave" }, handleLeave)
+    presenceChannel
+      .on('presence', { event: 'sync' }, () => {
+        const state = presenceChannel.presenceState();
+        const mapped = {};
+        Object.keys(state).forEach((emailKey) => {
+          const entries = state[emailKey];
+          if (entries && entries.length > 0) {
+            const latest = entries[entries.length - 1];
+            mapped[emailKey.toLowerCase()] = {
+              status: latest.status || 'online',
+              online_at: latest.online_at
+            };
+          }
+        });
+        setOnlineUsers(mapped);
+      })
       .subscribe(async (status) => {
-        if (status === "SUBSCRIBED") {
-          const { error } = await lobbyChannel.track(myProfile)
-          if (error) {
-            console.error("Błąd ustawiania statusu online:", error)
-          }
+        if (status === 'SUBSCRIBED') {
+          await presenceChannel.track({
+            email: currentUserEmail,
+            status: document.visibilityState === 'visible' ? 'online' : 'away',
+            online_at: new Date().toISOString()
+          });
         }
-      })
+      });
+
+    const handleVisibilityChange = () => {
+      presenceChannel.track({
+        email: currentUserEmail,
+        status: document.visibilityState === 'visible' ? 'online' : 'away',
+        online_at: new Date().toISOString()
+      });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      if (leaveTimeout) clearTimeout(leaveTimeout)
-      supabase.removeChannel(lobbyChannel)
-    }
-  }, [session?.user, currentUserEmail])
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      supabase.removeChannel(presenceChannel);
+    };
+  }, [currentUserEmail]);
 
-  // Globalne nasłuchiwanie nowych wiadomości do aktualizacji liczników i zapisu nadawcy (gdy wyjdzie z czatu przed odczytaniem)
+  // --------------------------------------------------------------------------
+  // 4. WYSZUKIWARKA UŻYTKOWNIKÓW Z BAZY BLOGA (lngupnuohjcuwxjfebqd.supabase.co)
+  // --------------------------------------------------------------------------
   useEffect(() => {
-    if (!currentUserEmail) return undefined
+    const query = searchQuery.trim();
+    if (!query) {
+      setBlogSearchResults([]);
+      setIsSearchingBlog(false);
+      return;
+    }
 
-    const globalMsgChannel = supabase
-      .channel("global-unread-listener")
+    const timer = setTimeout(async () => {
+      setIsSearchingBlog(true);
+      try {
+        const { data, error } = await blogSupabase
+          .from('User')
+          .select('id, email, name')
+          .or(`email.ilike.%${query}%,name.ilike.%${query}%`)
+          .limit(15);
+
+        if (error) {
+          console.error('Błąd wyszukiwania w bazie bloga:', error.message);
+          setBlogSearchResults([]);
+        } else {
+          const normalized = (data || [])
+            .filter((u) => u.email && u.email.toLowerCase() !== currentUserEmail)
+            .map((u) => ({
+              id: u.id,
+              email: u.email.toLowerCase(),
+              name: u.name || u.email.split('@')[0],
+              source: 'blog'
+            }));
+          setBlogSearchResults(normalized);
+        }
+      } catch (err) {
+        console.error('Wyjątek podczas wyszukiwania w bazie bloga:', err);
+      } finally {
+        setIsSearchingBlog(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, currentUserEmail]);
+
+  // --------------------------------------------------------------------------
+  // 5. POBIERANIE KONWERSACJI I LICZNIKA NIEPRZECZYTANYCH WIADOMOŚCI
+  // --------------------------------------------------------------------------
+  const fetchConversationsAndUnread = useCallback(async () => {
+    if (!currentUserEmail) return;
+
+    const { data, error } = await supabase
+      .from('messages')
+      .select('id, sender_email, receiver_email, content, image_url, is_read, created_at')
+      .or(`sender_email.eq.${currentUserEmail},receiver_email.eq.${currentUserEmail}`)
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    if (error) {
+      console.error('Błąd pobierania konwersacji:', error.message);
+      return;
+    }
+
+    const contactsMap = new Map();
+    const unreadMap = {};
+
+    (data || []).forEach((msg) => {
+      const sender = msg.sender_email?.toLowerCase();
+      const receiver = msg.receiver_email?.toLowerCase();
+      const partnerEmail = sender === currentUserEmail ? receiver : sender;
+
+      if (!partnerEmail) return;
+
+      if (receiver === currentUserEmail && !msg.is_read) {
+        unreadMap[sender] = (unreadMap[sender] || 0) + 1;
+      }
+
+      if (!contactsMap.has(partnerEmail) && partnerEmail !== PINNED_ADMIN.email.toLowerCase()) {
+        contactsMap.set(partnerEmail, {
+          email: partnerEmail,
+          name: partnerEmail.split('@')[0],
+          lastMessage: msg.image_url ? '📷 Zdjęcie' : msg.content,
+          lastMessageAt: msg.created_at
+        });
+      }
+    });
+
+    setUnreadCounts(unreadMap);
+    setRecentContacts(Array.from(contactsMap.values()));
+  }, [currentUserEmail]);
+
+  useEffect(() => {
+    if (currentUserEmail) {
+      fetchConversationsAndUnread();
+    }
+  }, [currentUserEmail, fetchConversationsAndUnread]);
+
+  // Stały administrator Krzysztof Płonka zawsze przypięty na 1. pozycji
+  const displayedContacts = useMemo(() => {
+    const adminEntry = {
+      email: PINNED_ADMIN.email.toLowerCase(),
+      name: PINNED_ADMIN.name,
+      isAdmin: true
+    };
+
+    const q = searchQuery.trim().toLowerCase();
+
+    if (q.length > 0) {
+      const mergedMap = new Map();
+      blogSearchResults.forEach((u) => {
+        if (u.email !== adminEntry.email) mergedMap.set(u.email, u);
+      });
+      recentContacts.forEach((c) => {
+        if (
+          c.email !== adminEntry.email &&
+          (c.email.includes(q) || (c.name && c.name.toLowerCase().includes(q)))
+        ) {
+          if (!mergedMap.has(c.email)) mergedMap.set(c.email, c);
+        }
+      });
+
+      return [adminEntry, ...Array.from(mergedMap.values())];
+    }
+
+    return [adminEntry, ...recentContacts];
+  }, [searchQuery, blogSearchResults, recentContacts]);
+
+  // --------------------------------------------------------------------------
+  // 6. POBIERANIE WIADOMOŚCI AKTYWNEJ ROZMOWY I NASŁUCH REALTIME
+  // --------------------------------------------------------------------------
+  const markMessagesAsRead = useCallback(
+    async (partnerEmail) => {
+      if (!currentUserEmail || !partnerEmail) return;
+
+      setUnreadCounts((prev) => {
+        if (!prev[partnerEmail]) return prev;
+        const copy = { ...prev };
+        delete copy[partnerEmail];
+        return copy;
+      });
+
+      await supabase
+        .from('messages')
+        .update({ is_read: true })
+        .eq('sender_email', partnerEmail)
+        .eq('receiver_email', currentUserEmail)
+        .eq('is_read', false);
+    },
+    [currentUserEmail]
+  );
+
+  useEffect(() => {
+    if (!currentUserEmail || !selectedContact?.email) return;
+
+    const partnerEmail = selectedContact.email.toLowerCase();
+    let isMounted = true;
+
+    const loadChatHistory = async () => {
+      setLoadingMessages(true);
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .or(
+          `and(sender_email.eq.${currentUserEmail},receiver_email.eq.${partnerEmail}),and(sender_email.eq.${partnerEmail},receiver_email.eq.${currentUserEmail})`
+        )
+        .order('created_at', { ascending: true });
+
+      if (isMounted) {
+        if (!error && data) {
+          setMessages(data);
+        }
+        setLoadingMessages(false);
+        markMessagesAsRead(partnerEmail);
+      }
+    };
+
+    loadChatHistory();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUserEmail, selectedContact, markMessagesAsRead]);
+
+  useEffect(() => {
+    if (!currentUserEmail) return;
+
+    const channel = supabase
+      .channel('realtime-messages-channel')
       .on(
-        "postgres_changes",
+        'postgres_changes',
         {
-          event: "INSERT",
-          schema: "public",
-          table: "messages",
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages'
         },
         (payload) => {
-          const newMsg = payload.new
-          const senderEmail = (newMsg.user_name || "").toLowerCase().trim()
+          const newMsg = payload.new;
+          const sender = newMsg.sender_email?.toLowerCase();
+          const receiver = newMsg.receiver_email?.toLowerCase();
 
-          if (
-            newMsg.room_id?.includes(currentUserEmail) &&
-            senderEmail &&
-            senderEmail !== currentUserEmail
-          ) {
-            if (newMsg.room_id === roomId) {
-              markRoomAsRead(roomId, senderEmail)
-            } else {
-              setUnreadByRoom((prev) => ({
-                ...prev,
-                [newMsg.room_id]: (prev[newMsg.room_id] || 0) + 1,
-              }))
+          if (sender !== currentUserEmail && receiver !== currentUserEmail) return;
 
-              setOfflineUnreadSenders((prev) => ({
-                ...prev,
-                [senderEmail]: {
-                  id: senderEmail,
-                  email: senderEmail,
-                  name: newMsg.full_name || senderEmail,
-                  avatar: newMsg.avatar || prev[senderEmail]?.avatar || "",
-                  source: "offline",
-                },
-              }))
+          const activePartner = selectedContact?.email?.toLowerCase();
+          const isForActiveChat =
+            (sender === currentUserEmail && receiver === activePartner) ||
+            (sender === activePartner && receiver === currentUserEmail);
+
+          if (isForActiveChat) {
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === newMsg.id)) return prev;
+              return [...prev, newMsg];
+            });
+            if (sender === activePartner) {
+              markMessagesAsRead(activePartner);
             }
+          } else if (receiver === currentUserEmail) {
+            setUnreadCounts((prev) => ({
+              ...prev,
+              [sender]: (prev[sender] || 0) + 1
+            }));
           }
+
+          fetchConversationsAndUnread();
         }
       )
-      .subscribe()
-
-    return () => {
-      supabase.removeChannel(globalMsgChannel)
-    }
-  }, [currentUserEmail, roomId])
-
-  // 3. Historia wiadomości oraz kanał Realtime dla wybranego pokoju 1-na-1
-  useEffect(() => {
-    if (!session?.user?.id || !roomId) {
-      setMessages([])
-      return undefined
-    }
-
-    let active = true
-
-    markRoomAsRead(roomId, selectedUser?.email)
-
-    const fetchMessages = async () => {
-      const { data, error } = await supabase
-        .from("messages")
-        .select("*")
-        .eq("room_id", roomId)
-        .order("created_at", { ascending: true })
-
-      if (!active) return
-
-      if (error) {
-        console.error("Błąd pobierania wiadomości:", error)
-        return
-      }
-
-      setMessages(data || [])
-    }
-
-    fetchMessages()
-
-    const privateRoom = supabase
-      .channel(`room_${roomId}`)
       .on(
-        "postgres_changes",
+        'postgres_changes',
         {
-          event: "INSERT",
-          schema: "public",
-          table: "messages",
-          filter: `room_id=eq.${roomId}`,
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages'
         },
         (payload) => {
-          if (!active) return
-
-          setMessages((previousMessages) => {
-            if (previousMessages.some((message) => message.id === payload.new.id)) {
-              return previousMessages
-            }
-
-            return [...previousMessages, payload.new].sort((a, b) => {
-              const timeA = new Date(a.created_at || a.timestamp || 0).getTime()
-              const timeB = new Date(b.created_at || b.timestamp || 0).getTime()
-              return timeA - timeB
-            })
-          })
+          const updated = payload.new;
+          setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
         }
       )
-      .subscribe()
+      .subscribe();
 
     return () => {
-      active = false
-      supabase.removeChannel(privateRoom)
-    }
-  }, [session?.user?.id, roomId, selectedUser?.email])
+      supabase.removeChannel(channel);
+    };
+  }, [currentUserEmail, selectedContact, markMessagesAsRead, fetchConversationsAndUnread]);
 
-  // 4. Wysyłanie wiadomości do Supabase
-  const sendMessage = async (event) => {
-    event.preventDefault()
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
 
-    const textToSend = newMessage.trim()
+  // --------------------------------------------------------------------------
+  // 7. OBSŁUGA ZDJĘĆ: WYBÓR PLIKU, WKLEJANIE ZE SCHOWKA (CTRL + V) I KOMPRESJA
+  // --------------------------------------------------------------------------
+  const processSelectedImageFile = async (rawFile) => {
+    if (!rawFile || !rawFile.type.startsWith('image/')) return;
 
-    if (!textToSend || !session?.user || !roomId || sending) return
-
-    const metadata = session.user.user_metadata || {}
-    const fullName = metadata.full_name || metadata.name || session.user.email || "Użytkownik"
-
-    let publicAvatarUrl = metadata.avatar_url || ""
+    setIsCompressingImage(true);
     try {
-      const cachedRaw = localStorage.getItem("kp_chat_user")
-      if (cachedRaw) {
-        const parsed = JSON.parse(cachedRaw)
-        if (parsed?.rawAvatarUrl) {
-          publicAvatarUrl = parsed.rawAvatarUrl
-        }
+      const compressedFile = await compressImageToJpeg(rawFile, 1200, 0.82);
+      if (pendingImagePreview) {
+        URL.revokeObjectURL(pendingImagePreview);
       }
-    } catch {
-      // ignoruj błąd parsowania
-    }
-
-    setSending(true)
-    setNewMessage("")
-
-    try {
-      const { data, error } = await supabase
-        .from("messages")
-        .insert([
-          {
-            room_id: roomId,
-            message: textToSend,
-            full_name: fullName,
-            user_name: currentUserEmail,
-            avatar: publicAvatarUrl.startsWith("data:") ? "" : publicAvatarUrl,
-          },
-        ])
-        .select()
-        .single()
-
-      if (error) {
-        console.error("Błąd wysyłania wiadomości do Supabase:", error)
-        setNewMessage((currentValue) => currentValue || textToSend)
-        return
-      }
-
-      if (data) {
-        markRoomAsRead(roomId, selectedUser?.email)
-        setMessages((previousMessages) => {
-          if (previousMessages.some((message) => message.id === data.id)) {
-            return previousMessages
-          }
-          return [...previousMessages, data]
-        })
-      }
+      const previewUrl = URL.createObjectURL(compressedFile);
+      setPendingImageFile(compressedFile);
+      setPendingImagePreview(previewUrl);
+    } catch (err) {
+      console.error('Błąd kompresji obrazu:', err);
+      alert('Nie udało się przetworzyć wybranego zdjęcia.');
     } finally {
-      setSending(false)
-      inputRef.current?.focus()
+      setIsCompressingImage(false);
     }
-  }
+  };
 
-  // Połączona lista kontaktów
-    const displayedUsers = useMemo(() => {
-    const mergedMap = new Map()
-    const onlineMap = new Map()
-
-    onlineUsers.forEach((u) => {
-      const email = u.email.toLowerCase().trim()
-      onlineMap.set(email, { ...u, email, isOnline: true })
-    })
-
-    const adminEmail = ALWAYS_VISIBLE_ADMIN.email.toLowerCase().trim()
-    const isCurrentUserAdmin = currentUserEmail === adminEmail
-
-    const getAdminEntry = () => {
-      if (onlineMap.has(adminEmail)) {
-        return onlineMap.get(adminEmail)
-      }
-      const blogAdmin = blogUsers.find((b) => b.email === adminEmail)
-      return {
-        ...ALWAYS_VISIBLE_ADMIN,
-        id: blogAdmin?.id || ALWAYS_VISIBLE_ADMIN.id,
-        name: blogAdmin?.name || ALWAYS_VISIBLE_ADMIN.name,
-        avatar: blogAdmin?.avatar || ALWAYS_VISIBLE_ADMIN.avatar,
-        isOnline: false,
-      }
+  const handleFileInputChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      processSelectedImageFile(file);
     }
+    e.target.value = '';
+  };
 
-    const trimmedQuery = searchQuery.trim().toLowerCase()
+  // Wklejanie zrzutów ekranu bezpośrednio ze schowka (Ctrl + V)
+  const handlePaste = (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
 
-    if (trimmedQuery) {
-      // Tryb wyszukiwania po wszystkich zarejestrowanych użytkownikach bloga
-      blogUsers.forEach((bUser) => {
-        const email = bUser.email.toLowerCase().trim()
-        const nameMatch = (bUser.name || "").toLowerCase().includes(trimmedQuery)
-        const emailMatch = email.includes(trimmedQuery)
-
-        if (nameMatch || emailMatch) {
-          if (onlineMap.has(email)) {
-            mergedMap.set(email, onlineMap.get(email))
-          } else {
-            mergedMap.set(email, {
-              ...bUser,
-              email,
-              isOnline: false,
-            })
-          }
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        const pastedFile = items[i].getAsFile();
+        if (pastedFile) {
+          e.preventDefault();
+          processSelectedImageFile(pastedFile);
+          break;
         }
-      })
-
-      onlineMap.forEach((oUser, email) => {
-        if (!mergedMap.has(email)) {
-          const nameMatch = (oUser.name || "").toLowerCase().includes(trimmedQuery)
-          const emailMatch = email.includes(trimmedQuery)
-          if (nameMatch || emailMatch) {
-            mergedMap.set(email, oUser)
-          }
-        }
-      })
-
-      // Upewnij się, że admin pojawi się w wynikach, jeśli pasuje do wyszukiwanej frazy
-      if (
-        !isCurrentUserAdmin &&
-        !mergedMap.has(adminEmail) &&
-        (ALWAYS_VISIBLE_ADMIN.name.toLowerCase().includes(trimmedQuery) ||
-          adminEmail.includes(trimmedQuery))
-      ) {
-        mergedMap.set(adminEmail, getAdminEntry())
-      }
-
-      return Array.from(mergedMap.values()).sort((a, b) => {
-        if (a.email === adminEmail) return -1
-        if (b.email === adminEmail) return 1
-        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1
-        return (a.name || a.email).localeCompare(b.name || b.email)
-      })
-    }
-
-    // 1. Zawsze przypnij Krzysztofa Płonkę na górze listy (jeśli nie rozmawiasz sam ze sobą)
-    if (!isCurrentUserAdmin) {
-      mergedMap.set(adminEmail, getAdminEntry())
-    }
-
-    // 2. Dodaj pozostałych użytkowników online
-    onlineMap.forEach((oUser, email) => {
-      if (!mergedMap.has(email)) {
-        mergedMap.set(email, oUser)
-      }
-    })
-
-    // 3. Dodaj nadawców nieprzeczytanych wiadomości (offline)
-    Object.values(offlineUnreadSenders).forEach((sender) => {
-      const email = sender.email.toLowerCase().trim()
-      const targetRoomId = getRoomId(currentUserEmail, email)
-      const hasUnread = targetRoomId && (unreadByRoom[targetRoomId] || 0) > 0
-
-      if (!mergedMap.has(email) && hasUnread) {
-        const blogUser = blogUsers.find((b) => b.email === email)
-        mergedMap.set(email, {
-          ...sender,
-          name: blogUser?.name || sender.name,
-          avatar: blogUser?.avatar || sender.avatar,
-          email,
-          isOnline: false,
-        })
-      }
-    })
-
-    // 4. Utrzymaj wybranego rozmówcę offline na liście do czasu zamknięcia rozmowy
-    if (selectedUser?.email) {
-      const selectedEmail = selectedUser.email.toLowerCase().trim()
-      if (!mergedMap.has(selectedEmail)) {
-        mergedMap.set(selectedEmail, { ...selectedUser, email: selectedEmail, isOnline: false })
       }
     }
+  };
 
-    return Array.from(mergedMap.values())
-  }, [onlineUsers, blogUsers, searchQuery, offlineUnreadSenders, unreadByRoom, currentUserEmail, selectedUser])
-
-  // Sprawdzenie, czy aktualny rozmówca w prawym panelu jest obecnie online
-  const isSelectedUserOnline = useMemo(() => {
-    if (!selectedUser?.email) return false
-    const selectedEmail = selectedUser.email.toLowerCase().trim()
-    return onlineUsers.some((u) => u.email.toLowerCase().trim() === selectedEmail)
-  }, [onlineUsers, selectedUser])
-
-  const formatFullDateTime24 = (isoString) => {
-    if (!isoString) return ""
-    const date = new Date(isoString)
-    if (Number.isNaN(date.getTime())) return ""
-
-    return date.toLocaleString("pl-PL", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })
-  }
-
-  const isSameCalendarDay = (iso1, iso2) => {
-    if (!iso1 || !iso2) return false
-    const date1 = new Date(iso1)
-    const date2 = new Date(iso2)
-    if (Number.isNaN(date1.getTime()) || Number.isNaN(date2.getTime())) return false
-
-    return (
-      date1.getFullYear() === date2.getFullYear() &&
-      date1.getMonth() === date2.getMonth() &&
-      date1.getDate() === date2.getDate()
-    )
-  }
-
-  const formatDayHeader = (isoString) => {
-    if (!isoString) return ""
-    const messageDate = new Date(isoString)
-    const today = new Date()
-    if (isSameCalendarDay(messageDate.toISOString(), today.toISOString())) {
-      return "Dziś"
+  const clearPendingImage = () => {
+    if (pendingImagePreview) {
+      URL.revokeObjectURL(pendingImagePreview);
     }
-    return formatFullDateTime24(isoString)
-  }
+    setPendingImageFile(null);
+    setPendingImagePreview(null);
+  };
 
-  const renderMessageWithLinks = (messageText) => {
-    if (!messageText) return null
-    const tokens = messageText.split(/(\s+)/)
+  // --------------------------------------------------------------------------
+  // 8. WYSYŁANIE WIADOMOŚCI I UPLOAD ZDJĘĆ DO SUPABASE STORAGE (chat-images)
+  // --------------------------------------------------------------------------
+  const handleSendMessage = async (e) => {
+    e.preventDefault();
+    if (!selectedContact?.email || !currentUserEmail) return;
+    if (!messageText.trim() && !pendingImageFile) return;
 
-    return tokens.map((token, index) => {
-      if (/^\s+$/.test(token)) return token
+    setIsSending(true);
+    let uploadedImageUrl = null;
 
-      const cleanToken = token.replace(/[.,!?;:)"'\]]+$/, "")
-      const trailingPunctuation = token.slice(cleanToken.length)
+    try {
+      if (pendingImageFile) {
+        const filePath = `${currentUserEmail}/${Date.now()}_${Math.random()
+          .toString(36)
+          .slice(2, 8)}.jpg`;
 
-      const isUrl =
-        /^https?:\/\/.+/i.test(cleanToken) ||
-        /^www\..+\..+/i.test(cleanToken) ||
-        /^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+\.[a-zA-Z]{2,}(\/.*)?$/i.test(cleanToken) ||
-        /^[a-zA-Z0-9-]+\.(pl|com|net|org|eu|io|dev|app|info|biz|co|uk|de)(\/.*)?$/i.test(cleanToken)
+        const { error: uploadError } = await supabase.storage
+          .from('chat-images')
+          .upload(filePath, pendingImageFile, {
+            contentType: 'image/jpeg',
+            cacheControl: '3600',
+            upsert: false
+          });
 
-      if (!isUrl) return <span key={index}>{token}</span>
+        if (uploadError) throw uploadError;
 
-      const href = /^https?:\/\//i.test(cleanToken) ? cleanToken : `https://${cleanToken}`
+        const { data: publicUrlData } = supabase.storage
+          .from('chat-images')
+          .getPublicUrl(filePath);
 
+        uploadedImageUrl = publicUrlData?.publicUrl || null;
+      }
+
+      const payload = {
+        sender_email: currentUserEmail,
+        receiver_email: selectedContact.email.toLowerCase(),
+        content: messageText.trim(),
+        image_url: uploadedImageUrl,
+        is_read: false
+      };
+
+      const { error: insertError } = await supabase.from('messages').insert([payload]);
+      if (insertError) throw insertError;
+
+      setMessageText('');
+      clearPendingImage();
+      fetchConversationsAndUnread();
+    } catch (err) {
+      console.error('Błąd wysyłania wiadomości:', err);
+      alert(`Nie udało się wysłać wiadomości: ${err.message}`);
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // HELPER DO RENDEROWANIA KROPKI STATUSU ONLINE / AWAY / OFFLINE
+  // --------------------------------------------------------------------------
+  const renderPresenceDot = (email) => {
+    const info = onlineUsers[email?.toLowerCase()];
+    if (!info) {
       return (
-        <span key={index}>
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-[#007aff] underline hover:text-[#0056b3] cursor-pointer break-all"
-          >
-            {cleanToken}
-          </a>
-          {trailingPunctuation}
-        </span>
-      )
-    })
-  }
-
-  useEffect(() => {
-    const container = chatContainerRef.current
-    if (container) {
-      container.scrollTop = container.scrollHeight
+        <span
+          title="Offline"
+          className="inline-block w-3 h-3 rounded-full bg-slate-400 ring-2 ring-white shrink-0"
+        />
+      );
     }
-  }, [messages])
-
-  const myDisplayName =
-    session?.user?.user_metadata?.full_name ||
-    session?.user?.user_metadata?.name ||
-    session?.user?.email ||
-    ""
-  const myAvatar = session?.user?.user_metadata?.avatar_url || ""
-
-  // Wspólny pasek nawigacji
-  const renderNavbar = () => (
-    <header
-      className={`fixed inset-x-0 top-0 z-40 shadow-sm saturate-100 backdrop-blur-[10px] border-b transition-colors ${
-        darkMode
-          ? "bg-zinc-950/75 border-zinc-800 text-zinc-100"
-          : "bg-white/75 border-gray-200/80 text-gray-900"
-      }`}
-    >
-      <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
-        <a
-          href="https://krzysztofplonka.pl"
-          target="_self"
-          className="text-lg font-bold tracking-tight hover:opacity-80 transition"
-        >
-          One Blog
-        </a>
-
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Transparentny przycisk Chat z migającą zieloną kropką, ikoną dymku i licznikiem nieprzeczytanych wiadomości */}
-          <a
-            href="/chat"
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
-              darkMode
-                ? "hover:bg-zinc-800 text-zinc-100"
-                : "hover:bg-gray-100 text-gray-900"
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shrink-0"></span>
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="shrink-0"
-            >
-              <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
-            </svg>
-            <span>Chat</span>
-            {totalUnreadCount > 0 && (
-              <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
-                {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
-              </span>
-            )}
-          </a>
-
-          {/* ThemeToggle (Słońce / Księżyc) */}
-          <button
-            type="button"
-            onClick={() => setDarkMode((prev) => !prev)}
-            aria-label="Toggle theme"
-            className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition cursor-pointer ${
-              darkMode ? "hover:bg-zinc-800 text-zinc-100" : "hover:bg-gray-100 text-gray-900"
-            }`}
-          >
-            {darkMode ? (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-            ) : (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <circle cx="12" cy="12" r="4" />
-                <path d="M12 2v2" />
-                <path d="M12 20v2" />
-                <path d="m4.93 4.93 1.41 1.41" />
-                <path d="m17.66 17.66 1.41 1.41" />
-                <path d="M2 12h2" />
-                <path d="M20 12h2" />
-                <path d="m6.34 17.66-1.41 1.41" />
-                <path d="m19.07 4.93-1.41 1.41" />
-              </svg>
-            )}
-          </button>
-
-          {/* Menu użytkownika */}
-          {!session ? (
-            <button
-              type="button"
-              onClick={signIn}
-              className={`inline-flex h-9 items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition cursor-pointer ${
-                darkMode
-                  ? "bg-zinc-100 text-zinc-900 hover:bg-zinc-200"
-                  : "bg-zinc-900 text-white hover:bg-zinc-800"
-              }`}
-            >
-              Log in
-            </button>
-          ) : (
-            <div className="relative" ref={dropdownRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
-                className="rounded-full outline-none focus:outline-none cursor-pointer flex items-center"
-              >
-                <div className="rounded-full border border-gray-300/50 overflow-hidden">
-                  <UserAvatar
-                    src={myAvatar}
-                    name={myDisplayName}
-                    sizeClass="h-9 w-9"
-                    bgClass={darkMode ? "bg-zinc-800 text-zinc-100" : "bg-gray-200 text-gray-800"}
-                  />
-                </div>
-              </button>
-
-              {menuOpen && (
-                <div
-                  className={`absolute right-0 mt-2 w-56 rounded-md border p-1 shadow-lg z-50 ${
-                    darkMode
-                      ? "bg-zinc-900 border-zinc-800 text-zinc-100"
-                      : "bg-white border-gray-200 text-gray-900"
-                  }`}
-                >
-                  <a
-                    href={`/users/${session.user.id}`}
-                    className={`block rounded-sm px-2.5 py-2 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
-                    <div className="font-medium truncate">{myDisplayName}</div>
-                    <div
-                      className={`text-xs truncate ${
-                        darkMode ? "text-zinc-400" : "text-gray-500"
-                      }`}
-                    >
-                      {currentUserEmail}
-                    </div>
-                  </a>
-
-                  <div
-                    className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`}
-                  />
-
-                  <a
-                    href="/me/posts"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
-                    Posts
-                  </a>
-                  <a
-                    href="/me/settings"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
-                    Settings
-                  </a>
-
-                  <div
-                    className={`my-1 h-px ${darkMode ? "bg-zinc-800" : "bg-gray-200"}`}
-                  />
-
-                  <a
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    href="mailto:info@krzysztofplonka.pl?subject=Bug%20Report%20for%20Threads%20Application"
-                    className={`block rounded-sm px-2.5 py-1.5 text-sm transition ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
-                    Report a bug
-                  </a>
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className={`w-full text-left rounded-sm px-2.5 py-1.5 text-sm transition cursor-pointer ${
-                      darkMode ? "hover:bg-zinc-800" : "hover:bg-gray-100"
-                    }`}
-                  >
-                    Log out
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    </header>
-  )
-
-  if (authLoading) {
+    if (info.status === 'away') {
+      return (
+        <span
+          title="Zaraz wracam (online)"
+          className="inline-block w-3 h-3 rounded-full bg-amber-500 ring-2 ring-white shrink-0"
+        />
+      );
+    }
     return (
-      <div
-        className={`w-full min-h-screen pt-[60px] flex justify-center items-center font-sans ${
-          darkMode ? "bg-zinc-950 text-zinc-400" : "bg-[#f2f2f7] text-gray-500"
-        }`}
-      >
-        {renderNavbar()}
-        <p className="text-sm">Ładowanie czatu...</p>
-      </div>
-    )
-  }
+      <span
+        title="Online"
+        className="inline-block w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white shrink-0"
+      />
+    );
+  };
 
+  // ==========================================================================
+  // EKRAN LOGOWANIA / REJESTRACJI
+  // ==========================================================================
   if (!session) {
     return (
-      <div
-        className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-4 font-sans ${
-          darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
-        }`}
-      >
-        {renderNavbar()}
-        <div
-          className={`p-8 rounded-none shadow-lg border text-center max-w-sm w-full ${
-            darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-          }`}
-        >
-          <div className="w-16 h-16 bg-[#007aff] text-white rounded-2xl flex items-center justify-center mx-auto mb-4 text-3xl shadow-md">
-            💬
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow-lg border border-slate-200 p-8">
+          <div className="flex items-center justify-center w-12 h-12 rounded-xl bg-indigo-600 text-white mx-auto mb-4">
+            <MessageSquare className="w-6 h-6" />
           </div>
-          <h1 className="text-xl font-bold mb-2">iChat</h1>
-          <p
-            className={`text-sm mb-6 ${
-              darkMode ? "text-zinc-400" : "text-gray-500"
-            }`}
-          >
-            Zaloguj się przez konto bloga, aby dołączyć do rozmowy w czasie rzeczywistym
+          <h1 className="text-2xl font-bold text-center text-slate-900 mb-1">
+            Komunikator Bloga
+          </h1>
+          <p className="text-sm text-center text-slate-500 mb-6">
+            Zaloguj się, aby pisać z administratorem i czytelnikami
           </p>
-          <button
-            onClick={signIn}
-            className={`w-full py-3 px-4 font-semibold rounded-none transition duration-200 shadow-sm cursor-pointer ${
-              darkMode
-                ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100"
-                : "bg-gray-200 hover:bg-gray-300 text-gray-700"
-            }`}
-          >
-            Log in
-          </button>
-        </div>
-      </div>
-    )
-  }
 
-  return (
-    <div
-      className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${
-        darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
-      }`}
-    >
-      {renderNavbar()}
+          {authError && (
+            <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {authError}
+            </div>
+          )}
 
-      <div
-        className={`border-0 sm:border max-w-[1200px] w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
-          darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"
-        }`}
-      >
-        {/* Pasek statusu czatu z dyskretnym przyciskiem aktywacji powiadomień Push */}
-        <div
-          className={`${
-            selectedUser ? "hidden md:flex" : "flex"
-          } px-4 sm:px-6 py-3 border-b justify-between items-center gap-3 shrink-0 ${
-            darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-          }`}
-        >
-          <div className="min-w-0">
-            <p className="font-semibold text-sm truncate">{myDisplayName}</p>
-            <p className={`text-xs ${darkMode ? "text-zinc-400" : "text-gray-500"}`}>
-              {onlineUsers.length} {onlineUsers.length === 1 ? "user" : "users"} online
-            </p>
-          </div>
+          <form onSubmit={handleAuthSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Adres e-mail
+              </label>
+              <input
+                type="email"
+                required
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="twoj@email.pl"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
 
-          {/* Dyskretny przycisk "Włącz powiadomienia" (wymagany m.in. na iPhone iOS Safari) */}
-          {pushSupported && !pushSubscribed && notificationPermission !== "denied" && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Hasło
+              </label>
+              <input
+                type="password"
+                required
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm transition flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              {authMode === 'login' ? 'Zaloguj się' : 'Utwórz konto'}
+            </button>
+          </form>
+
+          <div className="mt-5 text-center">
             <button
               type="button"
-              onClick={handleEnablePushNotifications}
-              disabled={subscribingPush}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium border transition cursor-pointer shrink-0 ${
-                darkMode
-                  ? "bg-zinc-800/80 hover:bg-zinc-800 border-zinc-700 text-zinc-200"
-                  : "bg-gray-50 hover:bg-gray-100 border-gray-200 text-gray-700"
-              }`}
+              onClick={() => {
+                setAuthMode(authMode === 'login' ? 'register' : 'login');
+                setAuthError('');
+              }}
+              className="text-xs text-indigo-600 hover:underline font-medium"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                width="13"
-                height="13"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="text-[#007aff] shrink-0"
-              >
-                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              </svg>
-              <span>{subscribingPush ? "Włączanie..." : "Włącz powiadomienia"}</span>
+              {authMode === 'login'
+                ? 'Nie masz konta? Zarejestruj się'
+                : 'Masz już konto? Zaloguj się'}
             </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================================================
+  // GŁÓWNY INTERFEJS CZATU
+  // ==========================================================================
+  return (
+    <div className="h-screen bg-slate-100 flex overflow-hidden text-slate-800">
+      {/* LEWY PANEL: LISTA KONTAKTÓW I WYSZUKIWARKA UŻYTKOWNIKÓW Z BAZY BLOGA */}
+      <aside
+        className={`w-full md:w-80 lg:w-96 bg-white border-r border-slate-200 flex flex-col shrink-0 ${
+          selectedContact ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        {/* Nagłówek */}
+        <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-sm text-slate-900 truncate">
+                {currentUserEmail}
+              </span>
+              {totalUnread > 0 && (
+                <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-600 text-white">
+                  {totalUnread}
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-emerald-600 font-medium">Połączono z czatem</p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Dyskretny przycisk Web Push (iOS/Android/Desktop) */}
+            {pushStatus !== 'granted' && pushStatus !== 'unsupported' && (
+              <button
+                type="button"
+                onClick={handleEnableNotifications}
+                disabled={isSubscribingPush}
+                title="Włącz powiadomienia push"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition"
+              >
+                {isSubscribingPush ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Bell className="w-3.5 h-3.5" />
+                )}
+                <span>Włącz powiadomienia</span>
+              </button>
+            )}
+
+            {pushStatus === 'granted' && (
+              <span
+                title="Powiadomienia push aktywne"
+                className="p-1.5 rounded-lg text-emerald-600 bg-emerald-50"
+              >
+                <Bell className="w-4 h-4" />
+              </span>
+            )}
+
+            {pushStatus === 'denied' && (
+              <span
+                title="Powiadomienia zablokowane w ustawieniach przeglądarki"
+                className="p-1.5 rounded-lg text-slate-400 bg-slate-100"
+              >
+                <BellOff className="w-4 h-4" />
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Wyloguj się"
+              className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-slate-100 transition"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Wyszukiwarka użytkowników z bazy bloga (lngupnuohjcuwxjfebqd.supabase.co) */}
+        <div className="p-3 border-b border-slate-100">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Szukaj użytkowników bloga (imię lub e-mail)..."
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-100 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          {isSearchingBlog && (
+            <p className="text-[11px] text-slate-400 mt-1.5 px-1 flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> Przeszukiwanie tabeli User bloga...
+            </p>
           )}
         </div>
 
-        {/* Obszar roboczy: Lewy panel (wyszukiwarka + użytkownicy) + Prawy panel (rozmowa) */}
-        <div className="flex flex-1 min-h-0">
-          {/* LEWY PANEL: Wyszukiwarka wszystkich użytkowników bloga + lista aktywnych i offline */}
-          <aside
-            className={`${
-              selectedUser ? "hidden md:flex" : "flex"
-            } w-full md:w-80 md:border-r flex-col shrink-0 ${
-              darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-            }`}
-          >
-            <div
-              className={`p-3 border-b space-y-2 ${
-                darkMode
-                  ? "bg-zinc-950/50 border-zinc-800"
-                  : "bg-[#f9f9fb] border-gray-200"
-              }`}
-            >
-              <p
-                className={`text-xs font-semibold uppercase tracking-wider ${
-                  darkMode ? "text-zinc-400" : "text-gray-500"
+        {/* Lista kontaktów ze stałym administratorem na 1. pozycji */}
+        <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+          {displayedContacts.map((contact) => {
+            const isSelected = selectedContact?.email?.toLowerCase() === contact.email.toLowerCase();
+            const unread = unreadCounts[contact.email.toLowerCase()] || 0;
+
+            return (
+              <button
+                key={contact.email}
+                type="button"
+                onClick={() => setSelectedContact(contact)}
+                className={`w-full px-4 py-3 flex items-center gap-3 text-left transition ${
+                  isSelected
+                    ? 'bg-indigo-50/80 border-l-4 border-indigo-600'
+                    : contact.isAdmin
+                    ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                    : 'hover:bg-slate-50'
                 }`}
               >
-                Rozmowy i użytkownicy
-              </p>
-
-              {/* Pole wyszukiwarki użytkowników bloga */}
-              <div className="relative">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Szukaj użytkownika bloga..."
-                  className={`w-full py-1.5 pl-8 pr-7 text-xs rounded-md border focus:outline-none focus:border-[#007aff] transition ${
-                    darkMode
-                      ? "bg-zinc-900 text-zinc-100 placeholder-zinc-500 border-zinc-700"
-                      : "bg-white text-gray-900 placeholder-gray-400 border-gray-300"
-                  }`}
-                />
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  width="14"
-                  height="14"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className={`absolute left-2.5 top-1/2 -translate-y-1/2 ${
-                    darkMode ? "text-zinc-500" : "text-gray-400"
-                  }`}
-                >
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
-
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery("")}
-                    aria-label="Wyczyść wyszukiwanie"
-                    className={`absolute right-2 top-1/2 -translate-y-1/2 text-xs cursor-pointer ${
-                      darkMode
-                        ? "text-zinc-400 hover:text-zinc-200"
-                        : "text-gray-400 hover:text-gray-600"
+                {/* Awatar + kropka statusu */}
+                <div className="relative shrink-0">
+                  <div
+                    className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm ${
+                      contact.isAdmin
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-200 text-slate-700'
                     }`}
                   >
-                    ✕
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div
-              className={`flex-1 overflow-y-auto divide-y ${
-                darkMode ? "divide-zinc-800" : "divide-gray-100"
-              }`}
-            >
-              {displayedUsers.length === 0 ? (
-                <p
-                  className={`p-4 text-xs text-center ${
-                    darkMode ? "text-zinc-500" : "text-gray-400"
-                  }`}
-                >
-                  {searchQuery.trim()
-                    ? `Nie znaleziono użytkownika pasującego do „${searchQuery}”.`
-                    : "Brak zalogowanych użytkowników online. Wpisz imię lub e-mail powyżej, aby znaleźć użytkownika bloga."}
-                </p>
-              ) : (
-                displayedUsers.map((user) => {
-                  const isSelected = selectedUser?.email === user.email
-                  const targetRoomId = getRoomId(currentUserEmail, user.email)
-                  const unread = targetRoomId ? unreadByRoom[targetRoomId] || 0 : 0
-
-                  // Kolor kropki statusu: zielony w czacie, pomarańczowy na blogu, szary gdy offline
-                  let dotColorClass = "bg-gray-400"
-                  let statusTitle = "Offline"
-                  if (user.isOnline) {
-                    if (user.source === "chat") {
-                      dotColorClass = "bg-green-500"
-                      statusTitle = "Online w czacie"
-                    } else {
-                      dotColorClass = "bg-amber-400"
-                      statusTitle = "Online na blogu"
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={user.email}
-                      onClick={() => openConversation(user)}
-                      className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
-                        isSelected
-                          ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]"
-                          : darkMode
-                          ? "hover:bg-zinc-800/60"
-                          : "hover:bg-[#f9f9fb]"
-                      }`}
-                    >
-                      <div className="relative shrink-0">
-                        <UserAvatar
-                          src={user.avatar}
-                          name={user.name}
-                          sizeClass="w-10 h-10 md:w-9 md:h-9"
-                        />
-                        <span
-                          title={statusTitle}
-                          className={`absolute bottom-0 right-0 w-2.5 h-2.5 border-2 rounded-full ${
-                            darkMode ? "border-zinc-900" : "border-white"
-                          } ${dotColorClass}`}
-                        ></span>
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold truncate">{user.name}</p>
-                        <p
-                          className={`text-xs truncate ${
-                            darkMode ? "text-zinc-400" : "text-gray-500"
-                          }`}
-                        >
-                          {user.isOnline ? user.email : "Offline • kliknij, aby napisać"}
-                        </p>
-                      </div>
-
-                      {unread > 0 && (
-                        <span className="ml-2 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shrink-0">
-                          {unread > 99 ? "99+" : unread}
-                        </span>
-                      )}
-                    </button>
-                  )
-                })
-              )}
-            </div>
-          </aside>
-
-          {/* PRAWY PANEL: Okno prywatnej rozmowy 1-na-1 */}
-          <main
-            className={`${
-              selectedUser ? "flex" : "hidden md:flex"
-            } flex-1 flex-col min-w-0 w-full ${
-              darkMode ? "bg-zinc-950/60" : "bg-[#f9f9fb]"
-            }`}
-          >
-            {!selectedUser ? (
-              <div className="flex-1 flex items-center justify-center p-6 text-center">
-                <p
-                  className={`text-sm ${
-                    darkMode ? "text-zinc-500" : "text-gray-400"
-                  }`}
-                >
-                  Wybierz użytkownika z listy lub wyszukaj go po lewej stronie, aby rozpocząć rozmowę.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div
-                  className={`px-4 sm:px-6 py-3 border-b flex items-center justify-between gap-2 shrink-0 ${
-                    darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {/* Przycisk powrotu do listy użytkowników na ekranach mobilnych */}
-                    <button
-                      type="button"
-                      onClick={closeConversation}
-                      aria-label="Powrót do listy użytkowników"
-                      className={`md:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 ${
-                        darkMode
-                          ? "bg-zinc-800 hover:bg-zinc-700 text-zinc-100"
-                          : "bg-gray-100 hover:bg-gray-200 text-gray-800"
-                      }`}
-                    >
-                      ← Wróć
-                    </button>
-
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        isSelectedUserOnline ? "bg-green-500" : "bg-gray-400"
-                      }`}
-                    ></span>
-                    <span className="text-sm font-semibold truncate">
-                      {selectedUser.name}
-                    </span>
-                    {!isSelectedUserOnline && (
-                      <span
-                        className={`text-xs shrink-0 ${
-                          darkMode ? "text-zinc-400" : "text-gray-500"
-                        }`}
-                      >
-                        (Offline)
-                      </span>
+                    {contact.isAdmin ? (
+                      <Shield className="w-5 h-5" />
+                    ) : (
+                      (contact.name?.[0] || contact.email[0]).toUpperCase()
                     )}
+                  </div>
+                  <div className="absolute -bottom-0.5 -right-0.5">
+                    {renderPresenceDot(contact.email)}
                   </div>
                 </div>
 
-                <div
-                  ref={chatContainerRef}
-                  className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4"
-                >
-                  {messages.length === 0 ? (
-                    <p
-                      className={`text-center text-xs my-4 ${
-                        darkMode ? "text-zinc-500" : "text-gray-400"
-                      }`}
-                    >
-                      Brak wiadomości w tej rozmowie. Napisz pierwszą wiadomość!
+                {/* Dane kontaktu */}
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-semibold text-sm text-slate-900 truncate flex items-center gap-1.5">
+                      {contact.name}
+                      {contact.isAdmin && (
+                        <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 font-bold">
+                          Admin
+                        </span>
+                      )}
+                    </span>
+                    {unread > 0 && (
+                      <span className="px-2 py-0.5 text-[11px] font-bold rounded-full bg-indigo-600 text-white shrink-0">
+                        {unread}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 truncate">{contact.email}</p>
+                  {contact.lastMessage && (
+                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                      {contact.lastMessage}
                     </p>
-                  ) : (
-                    messages.map((msg, index) => {
-                      const previousMessage = index > 0 ? messages[index - 1] : null
-                      const messageTime = msg.created_at || msg.timestamp
-                      const previousTime = previousMessage
-                        ? previousMessage.created_at || previousMessage.timestamp
-                        : null
-                      const showDayDivider =
-                        !previousMessage || !isSameCalendarDay(previousTime, messageTime)
-                      const displayName = msg.full_name || msg.user_name || "Użytkownik"
-                      const avatar = msg.avatar || ""
-
-                      return (
-                        <div key={msg.id || index} className="w-full flex flex-col">
-                          {showDayDivider && (
-                            <div className="my-3 text-center">
-                              <span
-                                className={`px-3 py-1 text-xs rounded-full ${
-                                  darkMode
-                                    ? "text-zinc-300 bg-zinc-800"
-                                    : "text-gray-500 bg-gray-200/70"
-                                }`}
-                              >
-                                {formatDayHeader(messageTime)}
-                              </span>
-                            </div>
-                          )}
-
-                          <div className="flex items-start gap-3">
-                            <UserAvatar src={avatar} name={displayName} sizeClass="w-9 h-9" />
-
-                            <div className="flex-1 min-w-0">
-                              <div className="flex justify-between items-baseline gap-2">
-                                <span className="font-semibold text-sm">
-                                  {displayName}
-                                </span>
-                                <span
-                                  className={`text-xs shrink-0 ${
-                                    darkMode ? "text-zinc-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {formatFullDateTime24(messageTime)}
-                                </span>
-                              </div>
-                              <p
-                                className={`text-sm mt-1 break-words ${
-                                  darkMode ? "text-zinc-200" : "text-gray-800"
-                                }`}
-                              >
-                                {renderMessageWithLinks(msg.message)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    })
                   )}
                 </div>
+              </button>
+            );
+          })}
 
-                <form
-                  onSubmit={sendMessage}
-                  className={`p-3 sm:p-4 border-t flex gap-2 shrink-0 ${
-                    darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
-                  }`}
-                >
-                  <input
-                    ref={inputRef}
-                    autoFocus
-                    value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
-                    type="text"
-                    placeholder={`Napisz wiadomość do ${selectedUser.name}...`}
-                    className={`flex-1 py-2.5 px-3.5 sm:px-4 text-[15px] rounded-none border focus:outline-none focus:border-[#007aff] transition ${
-                      darkMode
-                        ? "bg-zinc-800 text-zinc-100 placeholder-zinc-500 border-zinc-700 focus:bg-zinc-900"
-                        : "bg-[#f2f2f7] text-gray-900 placeholder-gray-400 border-gray-300/70 focus:bg-white"
-                    }`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newMessage.trim() || sending}
-                    className={`px-4 sm:px-5 py-2.5 text-sm font-semibold rounded-none transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${
-                      darkMode
-                        ? "bg-zinc-800 hover:bg-zinc-700 disabled:bg-zinc-900 text-zinc-200 disabled:text-zinc-600"
-                        : "bg-gray-200 hover:bg-gray-300 disabled:bg-gray-100 text-gray-600 disabled:text-gray-400"
-                    }`}
-                  >
-                    {sending ? "..." : "Send"}
-                  </button>
-                </form>
-              </>
-            )}
-          </main>
+          {displayedContacts.length === 1 && searchQuery.trim() !== '' && !isSearchingBlog && (
+            <div className="p-6 text-center text-xs text-slate-400">
+              Brak innych użytkowników pasujących do „{searchQuery}” w bazie bloga.
+            </div>
+          )}
         </div>
-      </div>
-    </div>
-  )
-}
+      </aside>
 
-export default App
+      {/* PRAWY PANEL: OKNO KONWERSACJI */}
+      <main
+        className={`flex-1 flex flex-col bg-slate-50 ${
+          !selectedContact ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        {!selectedContact ? (
+          <div className="flex-1 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-white shadow-sm border border-slate-200 flex items-center justify-center mb-4">
+              <MessageSquare className="w-8 h-8 text-indigo-500" />
+            </div>
+            <h2 className="text-base font-semibold text-slate-700 mb-1">
+              Wybierz rozmówcę z listy
+            </h2>
+            <p className="text-xs max-w-xs">
+              Napisz bezpośrednio do administratora ({PINNED_ADMIN.name}) lub wyszukaj użytkownika z bazy bloga.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Nagłówek aktywnego czatu */}
+            <header className="h-16 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedContact(null)}
+                  className="md:hidden p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+
+                <div className="relative shrink-0">
+                  <div className="w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center font-semibold text-sm">
+                    {selectedContact.isAdmin ? (
+                      <Shield className="w-4 h-4" />
+                    ) : (
+                      (selectedContact.name?.[0] || selectedContact.email[0]).toUpperCase()
+                    )}
+                  </div>
+                  <div className="absolute -bottom-0.5 -right-0.5">
+                    {renderPresenceDot(selectedContact.email)}
+                  </div>
+                </div>
+
+                <div className="min-w-0">
+                  <h2 className="font-semibold text-sm text-slate-900 truncate">
+                    {selectedContact.name}
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate">
+                    {selectedContact.email} •{' '}
+                    {onlineUsers[selectedContact.email.toLowerCase()]
+                      ? onlineUsers[selectedContact.email.toLowerCase()].status === 'away'
+                        ? 'Zaraz wracam'
+                        : 'Online'
+                      : 'Offline'}
+                  </p>
+                </div>
+              </div>
+            </header>
+
+            {/* Obszar wiadomości */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {loadingMessages ? (
+                <div className="flex items-center justify-center h-full text-slate-400 text-xs gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Ładowanie wiadomości...
+                </div>
+              ) : messages.length === 0 ? (
+                <div className="flex flex-col items-center justify-center h-full text-slate-400 text-xs">
+                  <UserIcon className="w-8 h-8 mb-2 opacity-40" />
+                  Rozpocznij rozmowę z {selectedContact.name}.
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isMine = msg.sender_email?.toLowerCase() === currentUserEmail;
+
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`max-w-[78%] sm:max-w-[65%] rounded-2xl px-3.5 py-2.5 shadow-sm ${
+                          isMine
+                            ? 'bg-indigo-600 text-white rounded-br-sm'
+                            : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
+                        }`}
+                      >
+                        {msg.image_url && (
+                          <div className="mb-1.5 relative group">
+                            <img
+                              src={msg.image_url}
+                              alt="Załącznik"
+                              onClick={() => setLightboxUrl(msg.image_url)}
+                              className="max-h-64 w-auto rounded-xl object-cover cursor-zoom-in hover:opacity-95 transition"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setLightboxUrl(msg.image_url)}
+                              className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/50 text-white opacity-0 group-hover:opacity-100 transition"
+                              title="Powiększ zdjęcie"
+                            >
+                              <ZoomIn className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        {msg.content && (
+                          <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">
+                            {msg.content}
+                          </p>
+                        )}
+
+                        <div
+                          className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
+                            isMine ? 'text-indigo-200' : 'text-slate-400'
+                          }`}
+                        >
+                          <span>{formatTime(msg.created_at)}</span>
+                          {isMine &&
+                            (msg.is_read ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-sky-300" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={messagesEndRef} />
+            </div>
+
+            {/* Podgląd wybranego / wklejonego obrazka przed wysłaniem */}
+            {(pendingImagePreview || isCompressingImage) && (
+              <div className="px-4 py-2.5 bg-white border-t border-slate-200 flex items-center gap-3">
+                {isCompressingImage ? (
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+                    Kompresowanie obrazu (JPEG, max 1200px)...
+                  </div>
+                ) : (
+                  <div className="relative inline-block">
+                    <img
+                      src={pendingImagePreview}
+                      alt="Podgląd przed wysłaniem"
+                      className="h-20 w-auto rounded-xl border border-slate-300 object-cover shadow-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={clearPendingImage}
+                      title="Usuń zdjęcie"
+                      className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-slate-800 text-white flex items-center justify-center hover:bg-red-600 transition shadow"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+                {pendingImageFile && (
+                  <div className="text-xs text-slate-500">
+                    <p className="font-medium text-slate-700">Gotowe do wysłania</p>
+                    <p>{(pendingImageFile.size / 1024).toFixed(0)} KB • JPEG (max 1200px)</p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Formularz wysyłania wiadomości (obsługuje Ctrl+V) */}
+            <form
+              onSubmit={handleSendMessage}
+              onPaste={handlePaste}
+              className="p-3 bg-white border-t border-slate-200 flex items-end gap-2 shrink-0"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleFileInputChange}
+                className="hidden"
+              />
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isSending || isCompressingImage}
+                title="Wybierz zdjęcie z dysku"
+                className="p-2.5 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition shrink-0 disabled:opacity-50"
+              >
+                <ImageIcon className="w-5 h-5" />
+              </button>
+
+              <div className="flex-1 relative">
+                <textarea
+                  rows={1}
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendMessage(e);
+                    }
+                  }}
+                  placeholder="Napisz wiadomość lub wklej zrzut ekranu (Ctrl + V)..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white resize-none max-h-32"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={
+                  isSending ||
+                  isCompressingImage ||
+                  (!messageText.trim() && !pendingImageFile)
+                }
+                className="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition shrink-0 disabled:opacity-40 flex items-center justify-center"
+              >
+                {isSending ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Send className="w-5 h-5" />
+                )}
+              </button>
+            </form>
+          </>
+        )}
+      </main>
+
+      {/* LIGHTBOX DO POWIĘKSZANIA ZDJĘĆ */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 cursor-zoom-out"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Powiększenie"
+            className="max-h-[90vh] max-w-[92vw] rounded-xl shadow-2xl object-contain"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
