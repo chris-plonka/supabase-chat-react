@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { createClient } from "@supabase/supabase-js"
 import { supabase } from "../supbaseClient"
-
 
 const ALWAYS_VISIBLE_ADMIN = {
   id: "admin-krzysztof-plonka",
@@ -9,34 +7,39 @@ const ALWAYS_VISIBLE_ADMIN = {
   name: "Krzysztof Płonka",
   avatar: "",
   source: "offline",
-};
+}
 
-const [selectedImage, setSelectedImage] = useState(null)
-const [imagePreview, setImagePreview] = useState("")
-const [uploadingImage, setUploadingImage] = useState(false)
-const fileInputRef = useRef(null)
+export default function App() {
+  // --- TUTAJ (wewnątrz App) umieszczamy wszystkie hooki useState i useRef ---
+  const [selectedImage, setSelectedImage] = useState(null)
+  const [imagePreview, setImagePreview] = useState("")
+  const [uploadingImage, setUploadingImage] = useState(false)
+  const fileInputRef = useRef(null)
 
+  // ... Twoje pozostałe stany (session, darkMode, newMessage, sending, inputRef itd.) ...
 
-const handleImageSelect = (e) => {
-  const file = e.target.files?.[0]
-  if (!file) return
+  const handleImageSelect = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
 
-  if (!file.type.startsWith("image/")) {
-    alert("Wybierz plik graficzny (JPG, PNG, WebP).")
-    return
+    if (!file.type.startsWith("image/")) {
+      alert("Wybierz plik graficzny (JPG, PNG, WebP).")
+      return
+    }
+
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setSelectedImage(file)
+    setImagePreview(URL.createObjectURL(file))
   }
 
-  setSelectedImage(file)
-  setImagePreview(URL.createObjectURL(file))
-}
+  const clearSelectedImage = () => {
+    if (imagePreview) URL.revokeObjectURL(imagePreview)
+    setSelectedImage(null)
+    setImagePreview("")
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
 
-const clearSelectedImage = () => {
-  if (imagePreview) URL.revokeObjectURL(imagePreview)
-  setSelectedImage(null)
-  setImagePreview("")
-  if (fileInputRef.current) fileInputRef.current.value = ""
-}
-
+  // ... reszta Twojego kodu komponentu App ...
 
 // Kompresja zdjęcia po stronie przeglądarki przed wysłaniem (max 1200px)
 async function compressImage(file, maxWidth = 1200, quality = 0.8) {
