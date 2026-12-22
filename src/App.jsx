@@ -140,7 +140,18 @@ function App() {
   const [selectedImage, setSelectedImage] = useState(null)
   const [imagePreview, setImagePreview] = useState("")
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [lightboxImage, setLightboxImage] = useState("")
   const fileInputRef = useRef(null)
+
+  // Zamknięcie podglądu zdjęcia klawiszem Escape.
+  useEffect(() => {
+    if (!lightboxImage) return
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") setLightboxImage("")
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [lightboxImage])
 
   const handleImageSelect = (e) => {
     const file = e.target.files?.[0]
@@ -1785,18 +1796,19 @@ function App() {
                                 {msg.message && renderMessageWithLinks(msg.message)}
 
 {msg.image_url && (
-  <a
-    href={msg.image_url}
-    target="_blank"
-    rel="noopener noreferrer"
-    className={`block ${msg.message ? "mt-2" : ""}`}
+  <button
+    type="button"
+    onClick={() => setLightboxImage(msg.image_url)}
+    aria-label="Powiększ zdjęcie"
+    className={`block p-0 border-0 bg-transparent cursor-zoom-in text-left ${msg.message ? "mt-2" : ""}`}
   >
     <img
       src={msg.image_url}
-      alt="Załączone zdjęcie"
-      className="max-w-[240px] sm:max-w-[300px] max-h-72 object-cover border border-black/10 rounded-none"
+      alt="Załączone zdjęcie — kliknij, aby powiększyć"
+      loading="lazy"
+      className="max-w-[240px] sm:max-w-[300px] max-h-72 object-cover border border-black/10 rounded-none transition-opacity hover:opacity-90"
     />
-  </a>
+  </button>
 )}
 
                               </p>
@@ -1897,6 +1909,31 @@ function App() {
           </main>
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Podgląd zdjęcia"
+          onClick={() => setLightboxImage("")}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-3 sm:p-8 cursor-zoom-out animate-in fade-in duration-150"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxImage("")}
+            aria-label="Zamknij podgląd zdjęcia"
+            className="absolute right-4 top-4 z-[101] flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-3xl leading-none text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white"
+          >
+            ×
+          </button>
+          <img
+            src={lightboxImage}
+            alt="Powiększone zdjęcie"
+            onClick={(event) => event.stopPropagation()}
+            className="max-h-[92vh] max-w-[96vw] object-contain shadow-2xl cursor-default"
+          />
+        </div>
+      )}
     </div>
   )
 }
