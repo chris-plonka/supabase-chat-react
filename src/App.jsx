@@ -1984,8 +1984,8 @@ function App() {
           >
             <span
               aria-hidden="true"
-              className="grid h-11 w-11 place-items-center rounded-full bg-white/15 text-3xl leading-none text-white transition hover:bg-white/25"
-              style={{ display: "grid", placeItems: "center", textAlign: "center", width: "44px", height: "44px", minWidth: "44px", minHeight: "44px", borderRadius: "9999px", padding: 0, backgroundColor: "rgba(255,255,255,0.15)", color: "#fff", lineHeight: 1 }}
+              className="grid h-full w-full place-items-center text-3xl leading-none text-white transition hover:opacity-70"
+              style={{ display: "grid", placeItems: "center", textAlign: "center", width: "100%", height: "100%", padding: 0, background: "transparent", border: 0, borderRadius: 0, color: "#fff", lineHeight: 1 }}
             >
               ×
             </span>
