@@ -1979,7 +1979,7 @@ function App() {
             type="button"
             onClick={() => setLightboxImage("")}
             aria-label="Zamknij podgląd zdjęcia"
-            className="absolute right-4 top-4 z-[101] flex h-11 w-11 min-h-11 min-w-11 shrink-0 items-center justify-center bg-white/15 p-0 text-3xl leading-none text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white"
+            className="absolute right-4 top-4 z-[101] !flex !h-11 !w-11 !min-h-11 !min-w-11 !shrink-0 !items-center !justify-center !rounded-full !p-0 bg-white/15 text-3xl leading-none text-white transition hover:bg-white/25 focus:outline-none focus:ring-2 focus:ring-white"
             style={{ borderRadius: "50%", width: "44px", height: "44px", minWidth: "44px", minHeight: "44px", padding: 0 }}
           >
             ×
