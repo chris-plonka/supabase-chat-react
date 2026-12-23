@@ -157,15 +157,24 @@ function App() {
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.type.startsWith("image/")) {
-      alert("Wybierz plik graficzny (JPG, PNG, WebP).")
+    const isImage = file.type.startsWith("image/")
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")
+
+    if (!isImage && !isPdf) {
+      alert("Wybierz zdjęcie (JPG, PNG, WebP) lub dokument PDF.")
+      e.target.value = ""
+      return
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      alert("Maksymalny rozmiar załącznika to 20 MB.")
       e.target.value = ""
       return
     }
 
     if (imagePreview) URL.revokeObjectURL(imagePreview)
     setSelectedImage(file)
-    setImagePreview(URL.createObjectURL(file))
+    setImagePreview(isImage ? URL.createObjectURL(file) : "")
   }
 
   const clearSelectedImage = () => {
@@ -965,16 +974,24 @@ function App() {
       let uploadedImageUrl = null
 
       if (imageToUpload) {
-        const fileExt = imageToUpload.name.split(".").pop()
-        const fileName = `${roomId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${fileExt}`
+        const fileExt = imageToUpload.name.split(".").pop().toLowerCase()
+        const safeOriginalName = imageToUpload.name
+          .normalize("NFKD")
+          .replace(/[^a-zA-Z0-9._-]/g, "_")
+          .slice(-100)
+        const fileName = `${roomId}/${Date.now()}-${Math.random().toString(36).slice(2)}-${safeOriginalName || `attachment.${fileExt}`}`
 
         const { error: uploadError } = await supabase.storage
           .from("chat-images")
-          .upload(fileName, imageToUpload)
+          .upload(fileName, imageToUpload, {
+            contentType: imageToUpload.type || (fileExt === "pdf" ? "application/pdf" : undefined),
+            upsert: false,
+          })
 
         if (uploadError) {
-          console.error("Błąd przesyłania zdjęcia:", uploadError)
+          console.error("Błąd przesyłania załącznika:", uploadError)
           setNewMessage((currentValue) => currentValue || textToSend)
+          alert(`Nie udało się przesłać załącznika: ${uploadError.message}`)
           return
         }
 
@@ -1853,19 +1870,36 @@ function App() {
                                 {msg.message && renderMessageWithLinks(msg.message)}
 
 {msg.image_url && (
-  <button
-    type="button"
-    onClick={() => setLightboxImage(msg.image_url)}
-    aria-label="Powiększ zdjęcie"
-    className={`block p-0 border-0 bg-transparent cursor-zoom-in text-left ${msg.message ? "mt-2" : ""}`}
-  >
-    <img
-      src={msg.image_url}
-      alt="Załączone zdjęcie — kliknij, aby powiększyć"
-      loading="lazy"
-      className="max-w-[240px] sm:max-w-[300px] max-h-72 object-cover border border-black/10 rounded-none transition-opacity hover:opacity-90"
-    />
-  </button>
+  (msg.image_url.split("?")[0].toLowerCase().endsWith(".pdf")) ? (
+    <a
+      href={msg.image_url}
+      target="_blank"
+      rel="noopener noreferrer"
+      download
+      className={`inline-flex items-center gap-2 mt-2 max-w-full rounded-lg border px-3 py-2 text-sm underline underline-offset-2 ${
+        darkMode ? "border-zinc-700 bg-zinc-800 text-blue-300 hover:bg-zinc-700" : "border-gray-200 bg-gray-50 text-blue-700 hover:bg-gray-100"
+      }`}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <span aria-hidden="true" className="text-xl">📄</span>
+      <span className="break-all">{decodeURIComponent(msg.image_url.split("/").pop().split("?")[0]).replace(/^\d+-[a-z0-9]+-/i, "") || "Dokument PDF"}</span>
+      <span className="shrink-0 text-xs">Otwórz PDF ↗</span>
+    </a>
+  ) : (
+    <button
+      type="button"
+      onClick={() => setLightboxImage(msg.image_url)}
+      aria-label="Powiększ zdjęcie"
+      className={`block p-0 border-0 bg-transparent cursor-zoom-in text-left ${msg.message ? "mt-2" : ""}`}
+    >
+      <img
+        src={msg.image_url}
+        alt="Załączone zdjęcie — kliknij, aby powiększyć"
+        loading="lazy"
+        className="max-w-[240px] sm:max-w-[300px] max-h-72 object-cover border border-black/10 rounded-none transition-opacity hover:opacity-90"
+      />
+    </button>
+  )
 )}
 
                               </p>
@@ -1878,18 +1912,18 @@ function App() {
                 </div>
 
                 <div className="shrink-0">
-  {imagePreview && (
+  {selectedImage && (
     <div
       className={`px-3 sm:px-4 pt-3 pb-1 border-t flex items-center gap-3 ${
         darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
       }`}
     >
-      <div className="relative inline-block">
-        <img
-          src={imagePreview}
-          alt="Podgląd"
-          className="h-16 w-16 object-cover border border-gray-400/50 rounded-none"
-        />
+      <div className="relative inline-flex h-16 w-16 items-center justify-center border border-gray-400/50 bg-gray-100 dark:bg-zinc-800">
+        {selectedImage.type === "application/pdf" || selectedImage.name.toLowerCase().endsWith(".pdf") ? (
+          <span className="text-3xl" aria-label="Dokument PDF">📄</span>
+        ) : (
+          <img src={imagePreview} alt="Podgląd" className="h-full w-full object-cover" />
+        )}
         <button
           type="button"
           onClick={clearSelectedImage}
@@ -1914,7 +1948,7 @@ function App() {
     <input
       ref={fileInputRef}
       type="file"
-      accept="image/*"
+      accept="image/*,application/pdf,.pdf"
       onChange={handleImageSelect}
       className="hidden"
     />
@@ -1923,7 +1957,7 @@ function App() {
       type="button"
       onClick={() => fileInputRef.current?.click()}
       disabled={sending}
-      title="Dodaj zdjęcie"
+      title="Dodaj zdjęcie lub plik PDF"
       className={`px-3 py-2.5 text-sm font-medium rounded-none border transition cursor-pointer disabled:cursor-not-allowed shrink-0 ${
         darkMode
           ? "bg-zinc-800 hover:bg-zinc-700 border-zinc-700 text-zinc-300"
