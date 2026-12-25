@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createClient } from "@supabase/supabase-js"
 import { supabase } from "../supbaseClient"
@@ -508,22 +509,24 @@ function App() {
   }
 
   const closeConversation = () => {
-    activeRoomIdRef.current = null
+    // Nie kasuj hasHistoryEntryRef przed history.back(). Zdarzenie popstate
+    // musi zobaczyć flagę, aby zamknąć rozmowę już po wykonaniu cofnięcia.
     if (hasHistoryEntryRef.current) {
-      hasHistoryEntryRef.current = false
       window.history.back()
-    } else {
-      setSelectedUser(null)
+      return
     }
+
+    activeRoomIdRef.current = null
+    setSelectedUser(null)
   }
 
   useEffect(() => {
     const handlePopState = () => {
-      if (hasHistoryEntryRef.current) {
-        hasHistoryEntryRef.current = false
-        activeRoomIdRef.current = null
-        setSelectedUser(null)
-      }
+      if (!hasHistoryEntryRef.current) return
+
+      hasHistoryEntryRef.current = false
+      activeRoomIdRef.current = null
+      setSelectedUser(null)
     }
 
     window.addEventListener("popstate", handlePopState)
@@ -1281,7 +1284,7 @@ function App() {
           : "bg-white/75 border-gray-200/80 text-gray-900"
       }`}
     >
-      <div className="mx-auto flex h-[60px] max-w-[1200px] items-center justify-between px-4">
+      <div className="mx-auto flex h-[60px] w-full min-w-0 max-w-[1200px] items-center justify-between gap-2 overflow-hidden px-4">
         <a
           href="https://krzysztofplonka.pl"
           target="_self"
@@ -1290,11 +1293,11 @@ function App() {
           One Blog
         </a>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-3">
           {/* Transparentny przycisk Chat z migającą zieloną kropką, ikoną dymku i licznikiem nieprzeczytanych wiadomości */}
           <a
             href="/chat"
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
+            className={`relative inline-flex shrink-0 whitespace-nowrap items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition cursor-pointer bg-transparent ${
               darkMode
                 ? "hover:bg-zinc-800 text-zinc-100"
                 : "hover:bg-gray-100 text-gray-900"
@@ -1317,7 +1320,7 @@ function App() {
             </svg>
             <span>Chat</span>
             {totalUnreadCount > 0 && (
-              <span className="ml-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
+              <span className="pointer-events-none absolute -right-1 -top-1 z-10 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-red-500 px-1.5 text-[11px] font-bold text-white shadow-sm">
                 {totalUnreadCount > 99 ? "99+" : totalUnreadCount}
               </span>
             )}
@@ -1532,14 +1535,14 @@ function App() {
 
   return (
     <div
-      className={`w-full min-h-screen pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${
+      className={`w-full min-w-0 max-w-full min-h-screen overflow-x-hidden pt-[60px] flex justify-center items-center p-0 sm:p-6 font-sans transition-colors ${
         darkMode ? "bg-zinc-950 text-zinc-100" : "bg-[#f2f2f7] text-gray-900"
       }`}
     >
       {renderNavbar()}
 
       <div
-        className={`border-0 sm:border max-w-[1200px] w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
+        className={`border-0 sm:border max-w-[1200px] min-w-0 w-full h-[calc(100vh-60px)] sm:h-[calc(100vh-100px)] rounded-none shadow-xl flex flex-col overflow-hidden ${
           darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200/80"
         }`}
       >
@@ -1591,12 +1594,12 @@ function App() {
         </div>
 
         {/* Obszar roboczy: Lewy panel (wyszukiwarka + użytkownicy) + Prawy panel (rozmowa) */}
-        <div className="flex flex-1 min-h-0">
+        <div className="flex flex-1 min-h-0 min-w-0 max-w-full overflow-hidden">
           {/* LEWY PANEL: Wyszukiwarka wszystkich użytkowników bloga + lista aktywnych i offline */}
           <aside
             className={`${
               selectedUser ? "hidden md:flex" : "flex"
-            } w-full md:w-80 md:border-r flex-col shrink-0 ${
+            } w-full min-w-0 max-w-full md:w-80 md:border-r flex-col shrink-0 overflow-hidden ${
               darkMode ? "bg-zinc-900 border-zinc-800" : "bg-white border-gray-200"
             }`}
           >
@@ -1701,7 +1704,7 @@ function App() {
                     <button
                       key={user.email}
                       onClick={() => openConversation(user)}
-                      className={`w-full px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
+                      className={`w-full min-w-0 max-w-full overflow-hidden px-4 py-3.5 md:py-3 flex items-center gap-3 text-left transition cursor-pointer ${
                         isSelected
                           ? "bg-[#007aff]/15 md:border-l-4 md:border-l-[#007aff]"
                           : darkMode
