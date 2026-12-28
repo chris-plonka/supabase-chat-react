@@ -11,31 +11,57 @@ const ALWAYS_VISIBLE_ADMIN = {
   source: "offline",
 }
 
-// Kompresja zdjęcia po stronie przeglądarki przed wysłaniem (max 1200px)
-async function compressImage(file, maxWidth = 1200, quality = 0.8) {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.src = URL.createObjectURL(file)
-    img.onload = () => {
-      const scale = Math.min(1, maxWidth / img.width)
-      const canvas = document.createElement("canvas")
-      canvas.width = img.width * scale
-      canvas.height = img.height * scale
+// Kompresuje zdjęcie w przeglądarce PRZED wysłaniem do Supabase Storage.
+// Maksymalna szerokość/wysokość: 1600 px; wynik JPEG, jakość 82%.
+// PDF-y nie są kompresowane i są wysyłane w oryginalnej postaci.
+async function compressImage(file, maxDimension = 1600, quality = 0.82) {
+  if (!file || !file.type?.startsWith("image/")) return file
 
-      const ctx = canvas.getContext("2d")
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+  const objectUrl = URL.createObjectURL(file)
 
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => reject(new Error("Nie udało się odczytać zdjęcia."))
+      img.src = objectUrl
+    })
+
+    const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight))
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
+
+    const context = canvas.getContext("2d")
+    if (!context) throw new Error("Przeglądarka nie obsługuje kompresji zdjęć.")
+
+    // Białe tło zapobiega czarnym obszarom przy konwersji PNG z przezroczystością do JPEG.
+    context.fillStyle = "#ffffff"
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+    const blob = await new Promise((resolve, reject) => {
       canvas.toBlob(
-        (blob) => {
-          URL.revokeObjectURL(img.src)
-          resolve(blob || file)
-        },
+        (result) => result ? resolve(result) : reject(new Error("Nie udało się skompresować zdjęcia.")),
         "image/jpeg",
         quality
       )
-    }
-    img.onerror = () => resolve(file)
-  })
+    })
+
+    // Jeżeli wynik nie jest mniejszy, zachowujemy oryginał.
+    if (blob.size >= file.size) return file
+
+    const originalBaseName = file.name.replace(/\.[^.]+$/, "") || "zdjecie"
+    return new File([blob], `${originalBaseName}.jpg`, {
+      type: "image/jpeg",
+      lastModified: Date.now(),
+    })
+  } catch (error) {
+    console.warn("Kompresja zdjęcia nie powiodła się — wysyłam oryginał:", error)
+    return file
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
 }
 
 
@@ -977,17 +1003,27 @@ function App() {
       let uploadedImageUrl = null
 
       if (imageToUpload) {
-        const fileExt = imageToUpload.name.split(".").pop().toLowerCase()
-        const safeOriginalName = imageToUpload.name
+        // Kompresja odbywa się przed uploadem. Dokumenty PDF pozostają bez zmian.
+        setUploadingImage(true)
+        const isPdf = imageToUpload.type === "application/pdf" || imageToUpload.name.toLowerCase().endsWith(".pdf")
+        const fileToUpload = isPdf ? imageToUpload : await compressImage(imageToUpload, 1600, 0.82)
+        const fileExt = isPdf ? "pdf" : (fileToUpload.type === "image/jpeg" ? "jpg" : fileToUpload.name.split(".").pop().toLowerCase())
+        const safeOriginalName = fileToUpload.name
           .normalize("NFKD")
           .replace(/[^a-zA-Z0-9._-]/g, "_")
           .slice(-100)
         const fileName = `${roomId}/${Date.now()}-${Math.random().toString(36).slice(2)}-${safeOriginalName || `attachment.${fileExt}`}`
 
+        console.info("Załącznik przed wysłaniem:", {
+          oryginalnyRozmiar: imageToUpload.size,
+          rozmiarDoWyslania: fileToUpload.size,
+          skompresowano: fileToUpload !== imageToUpload,
+        })
+
         const { error: uploadError } = await supabase.storage
           .from("chat-images")
-          .upload(fileName, imageToUpload, {
-            contentType: imageToUpload.type || (fileExt === "pdf" ? "application/pdf" : undefined),
+          .upload(fileName, fileToUpload, {
+            contentType: fileToUpload.type || (isPdf ? "application/pdf" : undefined),
             upsert: false,
           })
 
@@ -1036,6 +1072,7 @@ function App() {
         })
       }
     } finally {
+      setUploadingImage(false)
       setSending(false)
       inputRef.current?.focus()
     }
