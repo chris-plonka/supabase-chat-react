@@ -1079,122 +1079,83 @@ function App() {
   }
 
 
-  // Połączona lista kontaktów
-    const displayedUsers = useMemo(() => {
+  // Połączona lista kontaktów: wszyscy zarejestrowani użytkownicy bloga,
+  // z nadpisaniem statusu na podstawie kanału obecności Realtime.
+  const displayedUsers = useMemo(() => {
     const mergedMap = new Map()
     const onlineMap = new Map()
 
-    onlineUsers.forEach((u) => {
-      const email = u.email.toLowerCase().trim()
-      onlineMap.set(email, { ...u, email, isOnline: true })
+    onlineUsers.forEach((user) => {
+      const email = (user.email || "").toLowerCase().trim()
+      if (email) onlineMap.set(email, { ...user, email, isOnline: true })
     })
 
     const adminEmail = ALWAYS_VISIBLE_ADMIN.email.toLowerCase().trim()
     const isCurrentUserAdmin = currentUserEmail === adminEmail
 
-    const getAdminEntry = () => {
-      if (onlineMap.has(adminEmail)) {
-        return onlineMap.get(adminEmail)
-      }
-      const blogAdmin = blogUsers.find((b) => b.email === adminEmail)
-      return {
-        ...ALWAYS_VISIBLE_ADMIN,
-        id: blogAdmin?.id || ALWAYS_VISIBLE_ADMIN.id,
-        name: blogAdmin?.name || ALWAYS_VISIBLE_ADMIN.name,
-        avatar: blogAdmin?.avatar || ALWAYS_VISIBLE_ADMIN.avatar,
-        isOnline: false,
-      }
-    }
-
-    const trimmedQuery = searchQuery.trim().toLowerCase()
-
-    if (trimmedQuery) {
-      // Tryb wyszukiwania po wszystkich zarejestrowanych użytkownikach bloga
-      blogUsers.forEach((bUser) => {
-        const email = bUser.email.toLowerCase().trim()
-        const nameMatch = (bUser.name || "").toLowerCase().includes(trimmedQuery)
-        const emailMatch = email.includes(trimmedQuery)
-
-        if (nameMatch || emailMatch) {
-          if (onlineMap.has(email)) {
-            mergedMap.set(email, onlineMap.get(email))
-          } else {
-            mergedMap.set(email, {
-              ...bUser,
-              email,
-              isOnline: false,
-            })
-          }
-        }
-      })
-
-      onlineMap.forEach((oUser, email) => {
-        if (!mergedMap.has(email)) {
-          const nameMatch = (oUser.name || "").toLowerCase().includes(trimmedQuery)
-          const emailMatch = email.includes(trimmedQuery)
-          if (nameMatch || emailMatch) {
-            mergedMap.set(email, oUser)
-          }
-        }
-      })
-
-      // Upewnij się, że admin pojawi się w wynikach, jeśli pasuje do wyszukiwanej frazy
-      if (
-        !isCurrentUserAdmin &&
-        !mergedMap.has(adminEmail) &&
-        (ALWAYS_VISIBLE_ADMIN.name.toLowerCase().includes(trimmedQuery) ||
-          adminEmail.includes(trimmedQuery))
-      ) {
-        mergedMap.set(adminEmail, getAdminEntry())
-      }
-
-      return Array.from(mergedMap.values()).sort((a, b) => {
-        if (a.email === adminEmail) return -1
-        if (b.email === adminEmail) return 1
-        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1
-        return (a.name || a.email).localeCompare(b.name || b.email)
-      })
-    }
-
-    // 1. Zawsze przypnij Krzysztofa Płonkę na górze listy (jeśli nie rozmawiasz sam ze sobą)
-    if (!isCurrentUserAdmin) {
-      mergedMap.set(adminEmail, getAdminEntry())
-    }
-
-    // 2. Dodaj pozostałych użytkowników online
-    onlineMap.forEach((oUser, email) => {
-      if (!mergedMap.has(email)) {
-        mergedMap.set(email, oUser)
-      }
+    // Wstaw najpierw wszystkich zarejestrowanych użytkowników jako offline.
+    // Obecność Realtime poniżej nadpisuje ich statusem blog/czat.
+    blogUsers.forEach((user) => {
+      const email = (user.email || "").toLowerCase().trim()
+      if (!email || email === currentUserEmail) return
+      mergedMap.set(email, { ...user, email, isOnline: false, source: "offline" })
     })
 
-    // 3. Dodaj nadawców nieprzeczytanych wiadomości (offline)
-    Object.values(offlineUnreadSenders).forEach((sender) => {
-      const email = sender.email.toLowerCase().trim()
-      const targetRoomId = getRoomId(currentUserEmail, email)
-      const hasUnread = targetRoomId && (unreadByRoom[targetRoomId] || 0) > 0
+    // Użytkownicy aktywni: source="chat" oznacza zielony, pozostałe źródła (blog) pomarańczowy.
+    onlineMap.forEach((user, email) => {
+      if (email !== currentUserEmail) mergedMap.set(email, user)
+    })
 
-      if (!mergedMap.has(email) && hasUnread) {
-        const blogUser = blogUsers.find((b) => b.email === email)
-        mergedMap.set(email, {
-          ...sender,
-          name: blogUser?.name || sender.name,
-          avatar: blogUser?.avatar || sender.avatar,
-          email,
+    // Zachowaj specjalny, zawsze widoczny kontakt administratora.
+    if (!isCurrentUserAdmin) {
+      const blogAdmin = blogUsers.find((user) => user.email === adminEmail)
+      if (!mergedMap.has(adminEmail)) {
+        mergedMap.set(adminEmail, {
+          ...ALWAYS_VISIBLE_ADMIN,
+          id: blogAdmin?.id || ALWAYS_VISIBLE_ADMIN.id,
+          name: blogAdmin?.name || ALWAYS_VISIBLE_ADMIN.name,
+          avatar: blogAdmin?.avatar || ALWAYS_VISIBLE_ADMIN.avatar,
+          email: adminEmail,
           isOnline: false,
+          source: "offline",
         })
       }
+    }
+
+    // Nadawcy nieprzeczytanych wiadomości mogą nie występować już w tabeli User.
+    Object.values(offlineUnreadSenders).forEach((sender) => {
+      const email = (sender.email || "").toLowerCase().trim()
+      const targetRoomId = getRoomId(currentUserEmail, email)
+      const hasUnread = targetRoomId && (unreadByRoom[targetRoomId] || 0) > 0
+      if (email && email !== currentUserEmail && !mergedMap.has(email) && hasUnread) {
+        mergedMap.set(email, { ...sender, email, isOnline: false, source: "offline" })
+      }
     })
 
-    // 4. Utrzymaj wybranego rozmówcę offline na liście do czasu zamknięcia rozmowy
+    // Nie usuwaj rozmówcy z listy, jeśli lista z bloga chwilowo się odświeża.
     if (selectedUser?.email) {
-      const selectedEmail = selectedUser.email.toLowerCase().trim()
-      if (!mergedMap.has(selectedEmail)) {
-        mergedMap.set(selectedEmail, { ...selectedUser, email: selectedEmail, isOnline: false })
+      const email = selectedUser.email.toLowerCase().trim()
+      if (!mergedMap.has(email)) {
+        mergedMap.set(email, { ...selectedUser, email, isOnline: false, source: "offline" })
       }
     }
 
-    return Array.from(mergedMap.values())
+    const query = searchQuery.trim().toLowerCase()
+    let users = Array.from(mergedMap.values())
+    if (query) {
+      users = users.filter((user) =>
+        (user.name || "").toLowerCase().includes(query) || user.email.includes(query)
+      )
+    }
+
+    return users.sort((a, b) => {
+      if (a.email === adminEmail) return -1
+      if (b.email === adminEmail) return 1
+      const statusRank = (user) => user.source === "chat" ? 0 : user.isOnline ? 1 : 2
+      const rankDifference = statusRank(a) - statusRank(b)
+      if (rankDifference) return rankDifference
+      return (a.name || a.email).localeCompare(b.name || b.email, "pl")
+    })
   }, [onlineUsers, blogUsers, searchQuery, offlineUnreadSenders, unreadByRoom, currentUserEmail, selectedUser])
 
   // Sprawdzenie, czy aktualny rozmówca w prawym panelu jest obecnie online
@@ -1654,6 +1615,11 @@ function App() {
               >
                 Rozmowy i użytkownicy
               </p>
+              <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] ${darkMode ? "text-zinc-400" : "text-gray-500"}`} aria-label="Legenda statusów użytkowników">
+                <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-green-500" /> Online w czacie</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-amber-400" /> Na blogu</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-gray-400" /> Offline</span>
+              </div>
 
               {/* Pole wyszukiwarki użytkowników bloga */}
               <div className="relative">
@@ -1716,7 +1682,9 @@ function App() {
                 >
                   {searchQuery.trim()
                     ? `Nie znaleziono użytkownika pasującego do „${searchQuery}”.`
-                    : "Brak zalogowanych użytkowników online. Wpisz imię lub e-mail powyżej, aby znaleźć użytkownika bloga."}
+                    : (blogSupabase
+                        ? "Brak zarejestrowanych użytkowników do wyświetlenia."
+                        : "Nie skonfigurowano klucza VITE_BLOG_SUPABASE_ANON_KEY — lista użytkowników bloga nie może zostać pobrana.")}
                 </p>
               ) : (
                 displayedUsers.map((user) => {
@@ -1770,7 +1738,11 @@ function App() {
                             darkMode ? "text-zinc-400" : "text-gray-500"
                           }`}
                         >
-                          {user.isOnline ? user.email : "Offline • kliknij, aby napisać"}
+                          {user.source === "chat"
+                            ? "Online w czacie"
+                            : user.isOnline
+                            ? "Aktywny na blogu"
+                            : user.email}
                         </p>
                       </div>
 
